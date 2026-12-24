@@ -8,6 +8,8 @@ import 'ui/apps_page.dart';
 import 'ui/home.dart';
 import 'ui/inbox.dart';
 import 'ui/kit.dart';
+import 'ui/nav.dart';
+import 'ui/search.dart';
 import 'ui/stats_page.dart';
 
 void main() {
@@ -32,24 +34,50 @@ class PanelApp extends StatelessWidget {
       );
 }
 
+/// The frame: the pages in the middle, and over them the bar of glass, which stays on every page
+/// and folds into a small circle while he reads down.
 class Shell extends StatefulWidget {
   const Shell({super.key});
+
+  /// Any page may open a section: Shell.tab.value = 1.
   static final tab = ValueNotifier<int>(0);
   @override
   State<Shell> createState() => _ShellState();
 }
 
 class _ShellState extends State<Shell> with WidgetsBindingObserver {
+  final _nav = GlobalKey<NavigatorState>();
+  final _pages = GlobalKey<_PagesState>();
+  bool _small = false;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    Shell.tab.addListener(_moved);
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    Shell.tab.removeListener(_moved);
     super.dispose();
+  }
+
+  void _moved() {
+    _nav.currentState?.popUntil((r) => r.isFirst);
+    _pages.currentState?.show(Shell.tab.value);
+    setState(() => _small = false);
+  }
+
+  void _tap(int i) {
+    if (i != Shell.tab.value) {
+      Shell.tab.value = i;
+    } else if (_nav.currentState?.canPop() ?? false) {
+      _nav.currentState!.popUntil((r) => r.isFirst);
+    } else {
+      _pages.currentState?.toTop(i);
+    }
   }
 
   @override
@@ -57,57 +85,79 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     if (s == AppLifecycleState.resumed) Hub.I.back();
   }
 
-  static const _items = [
-    (CupertinoIcons.house_fill, 'الرئيسية'),
-    (CupertinoIcons.tray_fill, 'الرسائل'),
-    (CupertinoIcons.chart_bar_alt_fill, 'الإحصائيات'),
-    (CupertinoIcons.square_grid_2x2_fill, 'التطبيقات'),
-  ];
+  double _run = 0; // how far the finger went one way
+  bool _onScroll(ScrollUpdateNotification n) {
+    if (n.metrics.axis != Axis.vertical || n.dragDetails == null) return false;
+    final d = n.scrollDelta ?? 0;
+    _run = d.sign == _run.sign ? _run + d : d;
+    if (!_small && _run > 24 && n.metrics.extentBefore > 60) setState(() => _small = true);
+    if (_small && (_run < -16 || n.metrics.extentBefore < 10)) setState(() => _small = false);
+    return false;
+  }
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-        listenable: Listenable.merge([Hub.I, Shell.tab]),
-        builder: (context, _) {
-          final at = Shell.tab.value, n = Hub.I.waiting.length + Hub.I.reports.length;
-          return Scaffold(
-            extendBody: true,
-            body: IndexedStack(index: at, children: const [HomePage(), InboxPage(), StatsPage(), AppsPage()]),
-            bottomNavigationBar: SafeArea(
-              minimum: const EdgeInsets.only(bottom: 14),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                child: DecoratedBox(
-                  decoration: BoxDecoration(borderRadius: BorderRadius.circular(30), boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: dark(context) ? .5 : .12), blurRadius: 26, offset: const Offset(0, 8))]),
-                  child: Glass(
-                    radius: BorderRadius.circular(30),
-                    child: SizedBox(
-                      height: 66,
-                      child: Row(children: [
-                        for (var i = 0; i < 4; i++)
-                          Expanded(
-                            child: Tap(
-                              label: _items[i].$2,
-                              onTap: () {
-                                HapticFeedback.selectionClick();
-                                Shell.tab.value = i;
-                              },
-                              child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                                Stack(clipBehavior: Clip.none, children: [
-                                  Icon(_items[i].$1, size: 23, color: i == at ? toneOf(context) : mutedOf(context).withValues(alpha: .75)),
-                                  if (i == 1 && n > 0) PositionedDirectional(top: -8, end: -15, child: Badge1(n)),
-                                ]),
-                                const SizedBox(height: 4),
-                                Text(_items[i].$2, style: TextStyle(fontSize: 11, height: 1.3, fontWeight: i == at ? FontWeight.w700 : FontWeight.w500, color: i == at ? toneOf(context) : mutedOf(context))),
-                              ]),
-                            ),
-                          )
-                      ]),
-                    ),
-                  ),
-                ),
+  Widget build(BuildContext context) => PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (did, _) {
+          if (!did) _nav.currentState?.maybePop();
+        },
+        child: Scaffold(
+          extendBody: true,
+          resizeToAvoidBottomInset: false,
+          body: NotificationListener<ScrollUpdateNotification>(
+            onNotification: _onScroll,
+            child: Navigator(key: _nav, onGenerateRoute: (_) => CupertinoPageRoute(builder: (_) => _Pages(key: _pages))),
+          ),
+          bottomNavigationBar: SafeArea(
+            child: ListenableBuilder(
+              listenable: Hub.I,
+              builder: (context, _) => NavBar(
+                selected: Shell.tab.value,
+                badge: Hub.I.waiting.length,
+                collapsed: _small,
+                onExpand: () => setState(() => _small = false),
+                onTap: _tap,
+                onAdd: () => _nav.currentState?.push(CupertinoPageRoute(builder: (_) => const SearchPage())),
               ),
             ),
-          );
-        },
+          ),
+        ),
+      );
+}
+
+class _Pages extends StatefulWidget {
+  const _Pages({super.key});
+  @override
+  State<_Pages> createState() => _PagesState();
+}
+
+class _PagesState extends State<_Pages> with SingleTickerProviderStateMixin {
+  int _i = Shell.tab.value;
+  final _scroll = [for (var i = 0; i < 4; i++) ScrollController()];
+  late final _fade = AnimationController(vsync: this, duration: const Duration(milliseconds: 220), value: 1);
+
+  void show(int i) {
+    if (i == _i) return;
+    setState(() => _i = i);
+    _fade.forward(from: .3);
+  }
+
+  void toTop(int i) {
+    if (_scroll[i].hasClients) _scroll[i].animateTo(0, duration: const Duration(milliseconds: 320), curve: Curves.easeOutCubic);
+  }
+
+  @override
+  void dispose() {
+    for (final c in _scroll) {
+      c.dispose();
+    }
+    _fade.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => FadeTransition(
+        opacity: _fade,
+        child: IndexedStack(index: _i, children: [HomePage(controller: _scroll[0]), InboxPage(controller: _scroll[1]), StatsPage(controller: _scroll[2]), AppsPage(controller: _scroll[3])]),
       );
 }
