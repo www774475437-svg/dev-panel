@@ -7,7 +7,8 @@ import 'app_page.dart';
 import 'kit.dart';
 
 class AppsPage extends StatefulWidget {
-  const AppsPage({super.key});
+  final ScrollController? controller;
+  const AppsPage({super.key, this.controller});
   @override
   State<AppsPage> createState() => _AppsPageState();
 }
@@ -27,7 +28,7 @@ class _AppsPageState extends State<AppsPage> {
         builder: (context, _) {
           final h = Hub.I, hid = [for (final a in h.all) if (h.hidden.contains(a.id)) a];
           final w = (MediaQuery.sizeOf(context).width - 32) / 3;
-          return Page1(title: 'التطبيقات', root: true, actions: [
+          return Page1(title: 'التطبيقات', root: true, controller: widget.controller, actions: [
             RoundButton(CupertinoIcons.plus, 'أضف تطبيقًا', onTap: () => go(context, const AddPage())),
             Tap(
                 onTap: () => setState(() => _edit = !_edit),

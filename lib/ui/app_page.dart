@@ -18,7 +18,7 @@ class AppPage extends StatelessWidget {
         listenable: Hub.I,
         builder: (context, _) {
           final h = Hub.I, s = h.stats[a.id], o = h.outside[a.id], b = h.bridges[a.id], on = h.linked(a.id);
-          final n = h.threadsOf(a.id).where((t) => t.waiting).length, r = h.reportsOf(a.id).length;
+          final n = h.threadsOf(a.id).where(h.waits).length, r = h.reportsOf(a.id).length;
           void open(String u) => launchUrl(Uri.parse(u), mode: LaunchMode.externalApplication);
           Widget act(IconData i, String t, int badge, VoidCallback? f) => Expanded(
                 child: Tap(
@@ -71,7 +71,7 @@ class AppPage extends StatelessWidget {
             if (s != null && s.days.any((x) => x.v > 0))
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                child: Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [Text(s.daysTitle, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, height: 1.4)), const SizedBox(height: 4), Bars(s.days)])),
+                child: Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [Text(s.daysTitle, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, height: 1.4)), const SizedBox(height: 4), Bars(s.days, key: ValueKey(a.id))])),
               ),
             for (final g in s?.groups ?? const []) StatBox(g),
             const SizedBox(height: 4),

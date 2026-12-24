@@ -1,11 +1,13 @@
-import 'dart:ui';
-
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../data/apps.dart';
 import '../data/models.dart';
+import 'glass.dart';
+
+export 'chart.dart';
+export 'glass.dart';
 
 const kRed = Color(0xFFD9403A);
 const kAmber = Color(0xFFC77A12);
@@ -75,33 +77,24 @@ String clock(int ms) {
 
 // ------------------------------------------------------------------ pieces
 
-Future<T?> go<T>(BuildContext c, Widget w) => Navigator.of(c).push<T>(CupertinoPageRoute(builder: (_) => w));
+/// [over] covers the main bar too (a conversation, which has its own bar for writing).
+Future<T?> go<T>(BuildContext c, Widget w, {bool over = false}) => Navigator.of(c, rootNavigator: over).push<T>(CupertinoPageRoute(builder: (_) => w));
 
-class Tap extends StatefulWidget {
+class Tap extends StatelessWidget {
   final Widget child;
   final VoidCallback? onTap, onLong;
   final String label;
-  const Tap({super.key, required this.child, this.onTap, this.onLong, this.label = ''});
+  final double low;
+  const Tap({super.key, required this.child, this.onTap, this.onLong, this.label = '', this.low = .97});
   @override
-  State<Tap> createState() => _TapState();
-}
-
-class _TapState extends State<Tap> {
-  bool _d = false;
-  @override
-  Widget build(BuildContext context) => Semantics(
-        button: widget.onTap != null,
-        label: widget.label.isEmpty ? null : widget.label,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTapDown: widget.onTap == null ? null : (_) => setState(() => _d = true),
-          onTapCancel: () => setState(() => _d = false),
-          onTapUp: (_) => setState(() => _d = false),
-          onTap: widget.onTap,
-          onLongPress: widget.onLong,
-          child: AnimatedScale(scale: _d ? .97 : 1, duration: const Duration(milliseconds: 110), child: AnimatedOpacity(opacity: _d ? .75 : 1, duration: const Duration(milliseconds: 110), child: widget.child)),
-        ),
-      );
+  Widget build(BuildContext context) {
+    final w = Semantics(
+      button: onTap != null,
+      label: label.isEmpty ? null : label,
+      child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: onTap, onLongPress: onLong, child: child),
+    );
+    return onTap == null && onLong == null ? w : Pulse(low: low, child: w);
+  }
 }
 
 class Panel extends StatelessWidget {
@@ -245,39 +238,6 @@ class Pill extends StatelessWidget {
   }
 }
 
-class Tabs1 extends StatelessWidget {
-  final List<String> items;
-  final int at;
-  final ValueChanged<int> onChanged;
-  const Tabs1(this.items, this.at, this.onChanged, {super.key});
-  @override
-  Widget build(BuildContext context) => Container(
-        height: 42,
-        padding: const EdgeInsets.all(3),
-        decoration: BoxDecoration(color: softOf(context), borderRadius: BorderRadius.circular(14)),
-        child: Row(children: [
-          for (var i = 0; i < items.length; i++)
-            Expanded(
-              child: Tap(
-                onTap: () {
-                  HapticFeedback.selectionClick();
-                  onChanged(i);
-                },
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 180),
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                      color: i == at ? (dark(context) ? const Color(0xFF3A4340) : Colors.white) : Colors.transparent,
-                      borderRadius: BorderRadius.circular(11),
-                      boxShadow: i == at && !dark(context) ? const [BoxShadow(color: Color(0x14000000), blurRadius: 6, offset: Offset(0, 1))] : null),
-                  child: Text(items[i], maxLines: 1, style: TextStyle(fontSize: 13.5, height: 1.3, fontWeight: i == at ? FontWeight.w700 : FontWeight.w500, color: i == at ? inkOf(context) : mutedOf(context))),
-                ),
-              ),
-            )
-        ]),
-      );
-}
-
 class Empty extends StatelessWidget {
   final IconData icon;
   final String title, sub;
@@ -296,53 +256,44 @@ class Empty extends StatelessWidget {
       );
 }
 
-/// Glass that lets the page show faintly behind it.
-class Glass extends StatelessWidget {
-  final Widget child;
-  final BorderRadius radius;
-  const Glass({super.key, required this.child, this.radius = BorderRadius.zero});
-  @override
-  Widget build(BuildContext context) => ClipRRect(
-        borderRadius: radius,
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
-          child: Container(
-            decoration: BoxDecoration(
-              color: (dark(context) ? const Color(0xFF1A1F1D) : Colors.white).withValues(alpha: .78),
-              borderRadius: radius,
-              border: radius == BorderRadius.zero ? null : Border.all(color: dark(context) ? Colors.white10 : Colors.white),
-            ),
-            child: child,
-          ),
-        ),
-      );
-}
-
 /// A page with a large title that scrolls away under glass.
 class Page1 extends StatelessWidget {
   final String title;
   final List<Widget> actions, children;
   final Future<void> Function()? onRefresh;
   final bool root;
-  const Page1({super.key, required this.title, this.actions = const [], required this.children, this.onRefresh, this.root = false});
+  final ScrollController? controller;
+  const Page1({super.key, required this.title, this.actions = const [], required this.children, this.onRefresh, this.root = false, this.controller});
   @override
   Widget build(BuildContext context) => Scaffold(
-        body: CustomScrollView(physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()), slivers: [
+        body: CustomScrollView(controller: controller, physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()), slivers: [
           CupertinoSliverNavigationBar(
-            backgroundColor: bgOf(context).withValues(alpha: .82),
+            transitionBetweenRoutes: false,
+            backgroundColor: bgOf(context).withValues(alpha: .72),
             border: null,
-            automaticallyImplyLeading: !root,
-            previousPageTitle: root ? null : 'رجوع',
+            automaticallyImplyLeading: false,
+            padding: const EdgeInsetsDirectional.only(start: 16, end: 16),
+            leading: root ? null : Tap(low: .88, label: 'رجوع', onTap: () => Navigator.pop(context), child: const CrystalBack()),
             largeTitle: Text(title, style: TextStyle(fontFamily: 'Plex', fontWeight: FontWeight.w700, fontSize: 29, height: 1.25, letterSpacing: 0, color: inkOf(context))),
-            middle: Text(title, style: TextStyle(fontFamily: 'Plex', fontWeight: FontWeight.w700, fontSize: 17, letterSpacing: 0, color: inkOf(context))),
+            middle: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontFamily: 'Plex', fontWeight: FontWeight.w700, fontSize: 17, letterSpacing: 0, color: inkOf(context))),
             alwaysShowMiddle: false,
             trailing: actions.isEmpty ? null : Row(mainAxisSize: MainAxisSize.min, children: actions),
           ),
           if (onRefresh != null) CupertinoSliverRefreshControl(onRefresh: onRefresh),
           SliverList.list(children: children),
-          SliverToBoxAdapter(child: SizedBox(height: (root ? 112 : 36) + MediaQuery.paddingOf(context).bottom)),
+          SliverToBoxAdapter(child: SizedBox(height: 116 + MediaQuery.paddingOf(context).bottom)),
         ]),
       );
+}
+
+/// The sliding lens of «صدى» under the name used in this app.
+class Tabs1 extends StatelessWidget {
+  final List<String> items;
+  final int at;
+  final ValueChanged<int> onChanged;
+  const Tabs1(this.items, this.at, this.onChanged, {super.key});
+  @override
+  Widget build(BuildContext context) => LensTabs(items: items, selected: at, onChanged: onChanged);
 }
 
 class RoundButton extends StatelessWidget {
@@ -352,89 +303,63 @@ class RoundButton extends StatelessWidget {
   final bool busy;
   const RoundButton(this.icon, this.label, {super.key, this.onTap, this.busy = false});
   @override
-  Widget build(BuildContext context) => Tap(
-        label: label,
-        onTap: busy ? null : onTap,
-        child: Container(
-          width: 38,
-          height: 38,
-          margin: const EdgeInsetsDirectional.only(start: 8),
-          decoration: BoxDecoration(color: softOf(context), shape: BoxShape.circle),
-          child: busy ? const CupertinoActivityIndicator(radius: 8) : Icon(icon, size: 18, color: inkOf(context)),
-        ),
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsetsDirectional.only(start: 9),
+        child: busy
+            ? const Glass(radius: 19, lifted: false, child: SizedBox(width: 38, height: 38, child: CupertinoActivityIndicator(radius: 8)))
+            : Semantics(label: label, button: true, child: GlassCircle(icon, size: 38, onTap: onTap)),
       );
 }
 
-// ------------------------------------------------------------------ the chart
-
-class Bars extends StatefulWidget {
-  final List<DayPoint> days;
-  final double height;
-  final Color? tone, idle, words;
-
-  /// Says a day's number only once he touches it.
-  final bool quiet;
-  const Bars(this.days, {super.key, this.quiet = false, this.height = 120, this.tone, this.idle, this.words});
+/// A number that climbs to its value instead of jumping.
+class Climb extends StatelessWidget {
+  final num? v;
+  final TextStyle style;
+  const Climb(this.v, this.style, {super.key});
   @override
-  State<Bars> createState() => _BarsState();
+  Widget build(BuildContext context) => v == null
+      ? Text('—', style: style)
+      : TweenAnimationBuilder<double>(
+          tween: Tween(begin: 0, end: v!.toDouble()), duration: const Duration(milliseconds: 750), curve: Curves.easeOutCubic, builder: (_, x, __) => Text(num1(x == v ? v : x.round()), style: style));
 }
 
-class _BarsState extends State<Bars> {
-  int? _at;
+/// Rows still on their way.
+class Ghosts extends StatefulWidget {
+  final int n;
+  const Ghosts({super.key, this.n = 5});
   @override
-  void didUpdateWidget(Bars old) {
-    super.didUpdateWidget(old);
-    if (old.days.length != widget.days.length) _at = null;
+  State<Ghosts> createState() => _GhostsState();
+}
+
+class _GhostsState extends State<Ghosts> with SingleTickerProviderStateMixin {
+  late final _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 900))..repeat(reverse: true);
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final d = widget.days, at = (_at ?? d.length - 1).clamp(0, d.length - 1);
-    final top = d.fold<num>(1, (a, b) => b.v > a ? b.v : a);
-    final tone = widget.tone ?? toneOf(context), idle = widget.idle ?? tone.withValues(alpha: .28), words = widget.words ?? mutedOf(context);
-    void pick(double x, double w) {
-      final i = (d.length - 1 - (x / w * d.length).floor()).clamp(0, d.length - 1);
-      if (i != _at) {
-        HapticFeedback.selectionClick();
-        setState(() => _at = i);
-      }
-    }
-
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      if (!widget.quiet || _at != null) Text('${num1(d[at].v)}  ·  ${at == d.length - 1 ? 'اليوم' : fullDay(d[at].day)}', style: TextStyle(fontSize: 13, height: 1.4, color: words, fontWeight: FontWeight.w600)),
-      const SizedBox(height: 10),
-      LayoutBuilder(
-        builder: (context, c) => GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTapDown: (e) => pick(e.localPosition.dx, c.maxWidth),
-          onHorizontalDragUpdate: (e) => pick(e.localPosition.dx, c.maxWidth),
-          child: SizedBox(
-            height: widget.height,
-            child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-              for (var i = 0; i < d.length; i++)
-                Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 2.5),
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 320),
-                      curve: Curves.easeOutCubic,
-                      height: d[i].v == 0 ? 3 : 4 + (widget.height - 4) * (d[i].v / top),
-                      decoration: BoxDecoration(color: i == at ? tone : idle, borderRadius: BorderRadius.circular(5)),
-                    ),
-                  ),
-                )
+    Widget bar(double w, double h) => Container(width: w, height: h, decoration: BoxDecoration(color: softOf(context), borderRadius: BorderRadius.circular(h / 2)));
+    return FadeTransition(
+      opacity: Tween(begin: .45, end: 1.0).animate(_c),
+      child: Rows([
+        for (var i = 0; i < widget.n; i++)
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Row(children: [
+              Container(width: 44, height: 44, decoration: BoxDecoration(color: softOf(context), borderRadius: BorderRadius.circular(11))),
+              const SizedBox(width: 13),
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [bar(110, 12), const SizedBox(height: 10), bar(190, 10)]),
             ]),
-          ),
-        ),
-      ),
-      const SizedBox(height: 6),
-      Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-        Text(dayAr(d.first.day), style: TextStyle(fontSize: 11.5, color: words)),
-        Text('اليوم', style: TextStyle(fontSize: 11.5, color: words)),
+          )
       ]),
-    ]);
+    );
   }
 }
+
+// ------------------------------------------------------------------ the chart
 
 class StatBox extends StatelessWidget {
   final StatGroup g;
@@ -461,7 +386,7 @@ class StatBox extends StatelessWidget {
         ),
       );
   Widget _cell(BuildContext context, Stat s) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(num1(s.value), style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700, height: 1.25, color: s.value == null ? mutedOf(context) : null)),
+        Climb(s.value, TextStyle(fontSize: 24, fontWeight: FontWeight.w700, height: 1.25, color: s.value == null ? mutedOf(context) : inkOf(context))),
         Text(s.label, style: TextStyle(fontSize: 13, height: 1.5, color: mutedOf(context))),
       ]);
 }
@@ -505,17 +430,42 @@ Future<bool> sure(BuildContext context, String title, String text, {String yes =
     ) ??
     false;
 
+/// Asks for a few lines. Null when he goes back.
+Future<String?> askText(BuildContext context, String title, {String hint = '', String initial = ''}) {
+  final c = TextEditingController(text: initial);
+  return showModalBottomSheet<String>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: Colors.transparent,
+    builder: (x) => Padding(
+      padding: EdgeInsets.fromLTRB(10, 0, 10, 10 + MediaQuery.viewInsetsOf(x).bottom),
+      child: Container(
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(color: cardOf(x), borderRadius: BorderRadius.circular(32)),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, height: 1.4)),
+          const SizedBox(height: 12),
+          Field1(c, hint, lines: 6, focus: true),
+          const SizedBox(height: 14),
+          Row(children: [Expanded(child: Pill('احفظ', onTap: () => Navigator.pop(x, c.text))), const SizedBox(width: 10), Expanded(child: Pill('إلغاء', soft: true, onTap: () => Navigator.pop(x)))]),
+        ]),
+      ),
+    ),
+  );
+}
+
 class Field1 extends StatelessWidget {
   final TextEditingController c;
   final String hint;
   final int lines;
-  final bool ltr;
+  final bool ltr, focus;
   final ValueChanged<String>? onChanged;
   final Widget? lead;
-  const Field1(this.c, this.hint, {super.key, this.lines = 1, this.ltr = false, this.onChanged, this.lead});
+  const Field1(this.c, this.hint, {super.key, this.lines = 1, this.ltr = false, this.focus = false, this.onChanged, this.lead});
   @override
   Widget build(BuildContext context) => CupertinoTextField(
         controller: c,
+        autofocus: focus,
         placeholder: hint,
         minLines: 1,
         maxLines: lines,
@@ -525,6 +475,6 @@ class Field1 extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
         style: TextStyle(fontFamily: 'Plex', fontSize: 15.5, height: 1.5, letterSpacing: 0, color: inkOf(context)),
         placeholderStyle: TextStyle(fontFamily: 'Plex', fontSize: 15, height: 1.5, letterSpacing: 0, color: mutedOf(context)),
-        decoration: BoxDecoration(color: softOf(context), borderRadius: BorderRadius.circular(16)),
+        decoration: BoxDecoration(color: softOf(context), borderRadius: BorderRadius.circular(22)),
       );
 }

@@ -10,17 +10,19 @@ import 'link_page.dart';
 import 'tools.dart';
 
 class HomePage extends StatelessWidget {
-  const HomePage({super.key});
+  final ScrollController? controller;
+  const HomePage({super.key, this.controller});
   @override
   Widget build(BuildContext context) {
     final h = Hub.I;
     return ListenableBuilder(
       listenable: h,
       builder: (context, _) {
-        final wait = h.waiting, left = h.canLink.length - h.linkedCount, sheikh = h.threads.where((t) => t.forSheikh && t.waiting).length;
+        final wait = h.waiting, left = h.canLink.length - h.linkedCount, sheikh = h.threads.where((t) => t.forSheikh && h.waits(t)).length;
         return Page1(
           title: 'لوحة المطوّر',
           root: true,
+          controller: controller,
           onRefresh: () => h.refresh(force: true),
           actions: [RoundButton(CupertinoIcons.arrow_clockwise, 'حدّث', busy: h.loading || h.statsBusy, onTap: () => h.refresh(force: true))],
           children: [
@@ -39,6 +41,7 @@ class HomePage extends StatelessWidget {
               ])
             else
               Rows([for (final t in wait.take(4)) ThreadTile(t)]),
+            if (h.linkedCount > 0) const _Desk(),
             const Head('التحكّم'),
             Rows([
               RowTile(
@@ -48,7 +51,7 @@ class HomePage extends StatelessWidget {
                   onTap: () => go(context, const ReportsPage())),
               if (sheikh > 0)
                 RowTile(icon: CupertinoIcons.question_circle_fill, title: 'أسئلة تنتظر المشايخ', trail: Badge1(sheikh, color: kAmber), onTap: () {
-                  InboxPage.want.value = 2;
+                  InboxPage.want.value = 3;
                   Shell.tab.value = 1;
                 }),
               RowTile(icon: CupertinoIcons.bell_fill, title: 'إعلان في تطبيقاتك', sub: 'تكتبه مرة، ويظهر في التطبيقات التي تختارها', onTap: () => go(context, const NoticePage())),
@@ -89,11 +92,11 @@ class _Hero extends StatelessWidget {
   const _Hero();
   @override
   Widget build(BuildContext context) {
-    final h = Hub.I, d = h.opens, today = h.sum((s) => s.activeDay);
+    final h = Hub.I, d = h.opens(), today = h.sum((s) => s.activeDay);
     const pale = Color(0xFFB9D8CC);
     Widget small(String l, num? v) => Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(num1(v), style: const TextStyle(color: Colors.white, fontSize: 20, height: 1.3, fontWeight: FontWeight.w700)),
+            Climb(v, const TextStyle(color: Colors.white, fontSize: 20, height: 1.3, fontWeight: FontWeight.w700)),
             Text(l, style: const TextStyle(color: pale, fontSize: 12.5, height: 1.5)),
           ]),
         );
@@ -105,7 +108,7 @@ class _Hero extends StatelessWidget {
         decoration: BoxDecoration(color: const Color(0xFF0C3B2E), borderRadius: BorderRadius.circular(28)),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           const Text('فتحوا تطبيقاتك اليوم', style: TextStyle(color: pale, fontSize: 14.5, height: 1.4, fontWeight: FontWeight.w500)),
-          Text(num1(today), style: const TextStyle(color: Colors.white, fontSize: 50, height: 1.2, fontWeight: FontWeight.w700)),
+          Climb(today, const TextStyle(color: Colors.white, fontSize: 50, height: 1.2, fontWeight: FontWeight.w700)),
           const SizedBox(height: 8),
           if (d.any((x) => x.v > 0)) Bars(d, height: 74, quiet: true, tone: const Color(0xFF7FE0BC), idle: const Color(0xFF28604F), words: pale),
           Container(height: 1, margin: const EdgeInsets.symmetric(vertical: 16), color: Colors.white.withValues(alpha: .12)),
@@ -137,5 +140,38 @@ class _LinkCard extends StatelessWidget {
             Pill('اربط تطبيقاتي', icon: CupertinoIcons.link, onTap: () => go(context, const LinkPage())),
           ]),
         ),
+      );
+}
+
+/// What he did with the letters: how many he answered, and what he set aside to come back to.
+class _Desk extends StatelessWidget {
+  const _Desk();
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: Hub.I,
+        builder: (context, _) {
+          final h = Hub.I, back = h.threads.where((t) => h.follow.contains(t.id)).length;
+          Widget box(String l, int v, int tab) => Expanded(
+                child: Tap(
+                  onTap: () {
+                    InboxPage.want.value = tab;
+                    Shell.tab.value = 1;
+                  },
+                  child: Container(
+                    margin: const EdgeInsets.symmetric(horizontal: 5),
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    decoration: BoxDecoration(color: cardOf(context), borderRadius: BorderRadius.circular(22)),
+                    child: Column(children: [
+                      Climb(v, TextStyle(fontSize: 22, height: 1.25, fontWeight: FontWeight.w700, color: inkOf(context))),
+                      Text(l, style: TextStyle(fontSize: 12.5, height: 1.5, color: mutedOf(context))),
+                    ]),
+                  ),
+                ),
+              );
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(11, 12, 11, 0),
+            child: Row(children: [box('رددتَ اليوم', h.sentToday, 1), box('رددتَ في 7 أيام', h.sentWeek, 1), box('للمتابعة', back, 2)]),
+          );
+        },
       );
 }
