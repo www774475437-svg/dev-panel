@@ -50,9 +50,12 @@ class Stat {
 class StatGroup {
   final String title;
   final List<Stat> items;
-  const StatGroup(this.title, this.items);
-  Map<String, dynamic> toJson() => {'t': title, 'i': [for (final x in items) x.toJson()]};
-  factory StatGroup.fromJson(Map m) => StatGroup('${m['t']}', [for (final x in m['i'] as List) Stat.fromJson(x as Map)]);
+
+  /// What exactly these numbers count, in one plain sentence.
+  final String note;
+  const StatGroup(this.title, this.items, {this.note = ''});
+  Map<String, dynamic> toJson() => {'t': title, 'n': note, 'i': [for (final x in items) x.toJson()]};
+  factory StatGroup.fromJson(Map m) => StatGroup('${m['t']}', [for (final x in m['i'] as List) Stat.fromJson(x as Map)], note: '${m['n'] ?? ''}');
 }
 
 /// One day of a chart.

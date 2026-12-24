@@ -70,7 +70,7 @@ class Hub extends ChangeNotifier {
     }
     for (final a in [...kApps, ..._custom]) {
       try {
-        final s = _p.getString('st_${a.id}'), o = _p.getString('out_${a.id}');
+        final s = _p.getString('st2_${a.id}'), o = _p.getString('out_${a.id}');
         if (s != null) stats[a.id] = AppStats.fromJson(jsonDecode(s) as Map);
         if (o != null) outside[a.id] = Outside.fromJson(jsonDecode(o) as Map);
       } catch (_) {}
@@ -213,7 +213,7 @@ class Hub extends ChangeNotifier {
     }
     if (s != null) {
       stats[a.id] = s;
-      _p.setString('st_${a.id}', jsonEncode(s.toJson()));
+      _p.setString('st2_${a.id}', jsonEncode(s.toJson()));
     } else if (err.isNotEmpty) {
       final o = stats[a.id];
       stats[a.id] = AppStats(
@@ -352,7 +352,7 @@ class Hub extends ChangeNotifier {
   }
 
   /// Apps whose chart counts people opening them (the others chart new members).
-  static const opensChart = {'tibyan', 'chroma', 'ibnshabira', 'salman', 'sada'};
+  static const opensChart = {'tibyan', 'chroma', 'ibnshabira', 'salman'};
 
   /// The last fourteen days, those apps added together.
   List<DayPoint> get opens {

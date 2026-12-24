@@ -265,9 +265,12 @@ class ChromaBridge extends Bridge {
       daysTitle: 'من فتحوا التطبيق كل يوم',
       days: [for (var i = 0; i < 14; i++) DayPoint(_back(13 - i), days[i] ?? 0)],
       groups: [
-        StatGroup('الاستعمال', [Stat('الأجهزة كلها', k[0]), Stat('فتحوا اليوم', days.last), Stat('مرات الفتح', k[1]), Stat('مجموع 7 أيام', wk.every((x) => x == null) ? null : wk.fold<int>(0, (a, b) => a + (b ?? 0)))]),
-        StatGroup('المقاطع', [Stat('صُنعت', k[2]), Stat('نُشرت', k[3]), Stat('حُفظت في الجهاز', k[4]), Stat('شوركت', k[5])]),
-        StatGroup('الأجهزة', [Stat('آيفون', k[7]), Stat('أندرويد', k[8]), Stat('الموقع', k[9]), Stat('ماك', k[10])]),
+        StatGroup('الزيارات', [Stat('فتحوه اليوم', days.last), Stat('أمس', days[12]), Stat('زيارات 7 أيام', wk.every((x) => x == null) ? null : wk.fold<int>(0, (a, b) => a + (b ?? 0))), Stat('مرات الفتح كلها', k[1])],
+            note: 'كل جهاز يُحسب مرة في اليوم. فمن فتحه 7 أيام يُحسب 7 زيارات، ومنها أجهزتك وتجاربك.'),
+        StatGroup('صناعة المقاطع', [Stat('مقاطع كروما', k[2]), Stat('مقاطع بخلفية', k[3]), Stat('مرات الحفظ', k[4]), Stat('ضغط زر المشاركة', k[5])],
+            note: 'هذه مقاطع صُنعت على الأجهزة، وليست منشورة في التطبيق. والمقطع الواحد قد يُحفظ أكثر من مرة.'),
+        StatGroup('الأجهزة منذ البداية', [Stat('الموقع', k[9]), Stat('آيفون', k[7]), Stat('أندرويد', k[8]), Stat('ماك', k[10])],
+            note: 'ليست عدد أشخاص: من حذف التطبيق ثم أعاده، أو فتح الموقع من متصفح آخر، يُحسب من جديد.'),
       ],
     );
   }
@@ -281,20 +284,19 @@ class ChromaBridge extends Bridge {
       ('users', [('seen', '>=', t - d)]),
       ('users', [('seen', '>=', t - 7 * d)]),
       ('users', [('seen', '>=', t - 30 * d)]),
-      ('users', [('at', '>=', t - d)]),
-      ('users', [('at', '>=', t - 7 * d)]),
-      ('users', [('at', '>=', t - 30 * d)]),
       ('videos', []),
+      ('videos', [('hidden', '==', false)]),
       ('msgs', [('wait', '==', true)]),
       ('pics', [('state', '==', 'wait')]),
       ('staff', []),
       ('contrib', [('state', '==', 'wait')]),
     ]);
-    return AppStats(at: t, users: r[0], newWeek: r[5], activeDay: o.activeDay, activeWeek: r[2], days: o.days, daysTitle: o.daysTitle, groups: [
-      StatGroup('الحسابات', [Stat('كل المسجّلين', r[0]), Stat('جدد اليوم', r[4]), Stat('جدد 7 أيام', r[5]), Stat('جدد 30 يومًا', r[6])]),
-      StatGroup('دخول المسجّلين', [Stat('آخر يوم', r[1]), Stat('آخر 7 أيام', r[2]), Stat('آخر 30 يومًا', r[3]), Stat('مقاطع منشورة', r[7])]),
+    return AppStats(at: t, users: r[0], activeDay: o.activeDay, activeWeek: r[2], days: o.days, daysTitle: o.daysTitle, groups: [
+      StatGroup('المنشور في التطبيق', [Stat('مقاطع ظاهرة', r[5]), Stat('مقاطع مخفية', r[4] == null || r[5] == null ? null : r[4]! - r[5]!)]),
+      StatGroup('الحسابات', [Stat('كل المسجّلين', r[0]), Stat('فتحوه في 24 ساعة', r[1]), Stat('فتحوه في 7 أيام', r[2]), Stat('فتحوه في 30 يومًا', r[3])],
+          note: 'لمن سجّل حسابًا فقط. ولا يظهر عدد الجدد، لأن التطبيق يغيّر تاريخ التسجيل كلما دخل صاحبه من جديد.'),
       ...o.groups,
-      StatGroup('الإدارة', [Stat('رسائل تنتظر', r[8]), Stat('صور للمراجعة', r[9]), Stat('المشرفون', r[10]), Stat('طلبات المساهمة', r[11])]),
+      StatGroup('الإدارة', [Stat('رسائل تنتظر', r[6]), Stat('صور للمراجعة', r[7]), Stat('المشرفون', r[8]), Stat('طلبات المساهمة', r[9])]),
     ]);
   }
 
@@ -563,7 +565,8 @@ class SheikhBridge extends Bridge {
     return AppStats(at: _now, activeDay: on(days.last), daysTitle: 'القرّاء كل يوم', days: [
       for (final d in days) DayPoint(d, on(d))
     ], groups: [
-      StatGroup('القرّاء', [Stat('اليوم', on(days.last)), Stat('أمس', on(days[12])), Stat('مجموع 7 أيام', week), Stat('المشاركات', _n(m['shares']))]),
+      StatGroup('القرّاء', [Stat('اليوم حتى الآن', on(days.last)), Stat('أمس', on(days[12])), Stat('زيارات 7 أيام', week), Stat('المشاركات', _n(m['shares']))],
+          note: 'كل جهاز يُحسب مرة في اليوم. ويحدّث الخادم هذه الأرقام 4 مرات يوميًا، فرقم اليوم متأخر ساعات.'),
       StatGroup('الأجوبة', [Stat('المشاهدات', views), Stat('أجوبة قُرئت', v.length), Stat('نفعهم', good), Stat('لم ينفعهم', bad)]),
     ]);
   }
@@ -661,20 +664,18 @@ class SadaBridge extends Bridge {
     final m = jsonDecode(utf8.decode(r.bodyBytes)) as Map;
     Stat s(String l, String k) => Stat(l, m[k] as num?);
     final wk = m['week'] as List? ?? const [];
-    final opens = m['opensToday'] as num?;
     final groups = [
-      StatGroup('اليوم', [s('فتح التطبيق', 'opensToday'), s('تشغيل الدروس', 'playsToday'), s('عمليات البحث', 'searchToday'), s('أسئلة المساعد', 'aiToday')]),
+      StatGroup('اليوم', [s('فتح التطبيق', 'opensToday'), s('تشغيل الدروس', 'playsToday'), s('عمليات البحث', 'searchToday'), s('أسئلة المساعد', 'aiToday')], note: 'مرات لا أشخاص: من فتح التطبيق 3 مرات يُحسب 3.'),
       StatGroup('منذ البداية', [s('فتح التطبيق', 'opens'), s('تشغيل الدروس', 'plays'), s('كل الدروس', 'lessons'), s('في التطبيق منها', 'pub')]),
       StatGroup('المكتبة', [s('المشايخ', 'sheikhs'), s('السلاسل', 'series'), s('المتابعات', 'follows'), s('البثوث', 'lives')]),
     ];
     return AppStats(
       at: _now,
-      activeDay: opens?.toInt(),
-      daysTitle: wk.isEmpty ? '' : 'فتح التطبيق كل يوم',
+      daysTitle: wk.isEmpty ? '' : 'مرات فتح التطبيق كل يوم',
       days: [for (final x in wk) if (x is List && x.length > 2) DayPoint(DateTime.parse('${x[0]}'), _n(x[2]))],
       groups: [
         for (final g in groups)
-          if (g.items.any((x) => x.value != null)) StatGroup(g.title, [for (final x in g.items) if (x.value != null) x])
+          if (g.items.any((x) => x.value != null)) StatGroup(g.title, [for (final x in g.items) if (x.value != null) x], note: g.note)
       ],
     );
   }
