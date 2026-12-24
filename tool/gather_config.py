@@ -3,7 +3,7 @@ lib/generated/fb_config.g.dart (never committed). One place to change them: the 
 
 Usage: python3 -I tool/gather_config.py <folder holding the repos, or «web» to read them from GitHub> <output file>
 """
-import json, pathlib, re, sys, urllib.request
+import json, pathlib, re, shutil, subprocess, sys, tempfile, urllib.request
 
 SRC = {
     'tibyan': ('smart-mushaf', 'lib/services/cloud.dart'),
@@ -18,6 +18,45 @@ SRC = {
     'haramain': ('alharamain-foods', 'firebase-config.js'),
     'sanad': ('sanad', 'firebase/google-services.json'),
 }
+
+# each app's own icon as it stands today; when one cannot be read, the kept copy stays
+ICONS = {
+    'tibyan': ('smart-mushaf', 'assets/images/logo.png'),
+    'chroma': ('quran-chroma', 'ios/QuranChroma/Assets.xcassets/AppIcon.appiconset/icon-1024.png'),
+    'muntaqayat': ('muntaqayat', 'tool/launcher/main_icon.png'),
+    'ibn': ('ibn-alshabira', 'assets/icon/icon.png'),
+    'alemad': ('alemad', 'assets/icon/icon.png'),
+    'sada': ('sada-app', 'assets/images/icon.png'),
+    'alaudi': ('alaudi', 'assets/images/icon.png'),
+    'library': ('salafi-library', 'tool/launcher/main_icon.png'),
+    'ledger': ('smart-ledger', 'assets/images/icon.png'),
+    'masjid': ('masjid-translate', 'assets/icon.png'),
+    'masmou3': ('masmou3', 'assets/images/icon.png'),
+    'sathi': ('sathi', 'ios/Sathi/Assets.xcassets/AppIcon.appiconset/icon-1024.png'),
+    'bahth': ('bahth-almasader', 'assets/icon.png'),
+}
+
+
+def icons(root):
+    out = pathlib.Path(__file__).resolve().parent.parent / 'assets/images'
+    for name, (repo, path) in ICONS.items():
+        try:
+            if root == 'web':
+                b = urllib.request.urlopen(f'https://raw.githubusercontent.com/www774475437-svg/{repo}/HEAD/{path}', timeout=60).read()
+            else:
+                b = (pathlib.Path(root) / repo / path).read_bytes()
+            with tempfile.TemporaryDirectory() as d:
+                src, dst = pathlib.Path(d) / 'in.png', pathlib.Path(d) / 'out.jpg'
+                src.write_bytes(b)
+                if shutil.which('sips'):
+                    subprocess.run(['sips', '-Z', '360', '-s', 'format', 'jpeg', '-s', 'formatOptions', '88', str(src), '--out', str(dst)], check=True, capture_output=True)
+                else:
+                    from PIL import Image
+                    Image.open(src).convert('RGB').resize((360, 360), Image.LANCZOS).save(dst, quality=88)
+                if dst.stat().st_size > 2000:
+                    shutil.copyfile(dst, out / f'{name}.jpg')
+        except Exception as e:
+            print('icon kept as it was:', name, e)
 
 
 def read(root, repo, path):
@@ -34,6 +73,7 @@ def read(root, repo, path):
 
 def main():
     root, out = sys.argv[1], pathlib.Path(sys.argv[2])
+    icons(root)
     rows, bad = [], []
     for app, (repo, path) in SRC.items():
         try:
