@@ -112,7 +112,7 @@ class _Hero extends StatelessWidget {
           Row(children: [
             small('المسجّلون', h.sum((s) => s.users)),
             small('جدد هذا الأسبوع', h.sum((s) => s.newWeek)),
-            small('تحميلات أندرويد', h.downloads),
+            small('تنزيل ملف أندرويد', h.downloads),
           ]),
         ]),
       ),

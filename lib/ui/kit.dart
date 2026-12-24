@@ -456,6 +456,7 @@ class StatBox extends StatelessWidget {
                   Expanded(child: i + 1 < g.items.length ? _cell(context, g.items[i + 1]) : const SizedBox()),
                 ]),
               ),
+            if (g.note.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 12), child: Text(g.note, style: TextStyle(fontSize: 12.5, height: 1.7, color: mutedOf(context)))),
           ]),
         ),
       );
