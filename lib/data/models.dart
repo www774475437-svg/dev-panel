@@ -8,13 +8,22 @@ class Thread {
   /// The person wrote last and waits for an answer.
   bool waiting;
 
+  /// The last word is his own (or a supervisor's: then [by] names him), when it was said, and whether it was read.
+  final bool answered;
+  final int answeredAt;
+  final String by;
+  final bool? read;
+
+  /// Opened inside the app itself but never answered.
+  final bool openedOnly;
+
   /// A question meant for the sheikh, not for the developer.
   final bool forSheikh;
 
   /// The app's own documents the thread was made from (for the apps that keep no thread of their own).
   final List<Doc> docs;
   Thread(this.app, this.key,
-      {required this.name, required this.last, required this.at, this.waiting = false, this.tag = '', this.no = '', this.forSheikh = false, this.docs = const []});
+      {required this.name, required this.last, required this.at, this.waiting = false, this.answered = false, this.answeredAt = 0, this.by = '', this.read, this.openedOnly = false, this.tag = '', this.no = '', this.forSheikh = false, this.docs = const []});
   String get id => '$app/$key';
 }
 

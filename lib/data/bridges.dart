@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../services/fire.dart';
 import 'apps.dart';
@@ -15,6 +16,8 @@ DateTime get _day0 {
   return DateTime(n.year, n.month, n.day);
 }
 
+/// How many days back the charts go.
+const kDays = 30;
 DateTime _back(int days) => DateTime(_day0.year, _day0.month, _day0.day - days);
 
 /// How one app keeps its letters, reports and numbers. Each app has its own, written in that app's own words,
@@ -27,7 +30,9 @@ abstract class Bridge {
   Future<List<Thread>> threads() async => const [];
   Future<List<Bubble>> open(Thread t) async => const [];
   Future<void> reply(Thread t, String text) => throw const FireError('UNSUPPORTED', '');
-  Future<void> seen(Thread t) async {}
+
+  /// When the conversation last changed, for one read; null where the app cannot say so cheaply.
+  Future<int?> peek(Thread t) async => null;
 
   /// A word shown above the writing box, or '' when there is nothing to say.
   String note(Thread t) => '';
@@ -82,8 +87,10 @@ class TibyanBridge extends Bridge {
   @override
   Future<List<Thread>> threads() async => [
         for (final d in await f.query('dm', orderBy: 'at', desc: true, limit: 80))
-          Thread(app.id, _s(d['id']), name: _s(d['name']), last: _s(d['last']), at: _n(d['at']), waiting: d['wait'] == true)
+          Thread(app.id, _s(d['id']), name: _s(d['name']), last: _s(d['last']), at: _n(d['at']), waiting: d['wait'] == true, answered: d['wait'] != true, answeredAt: d['wait'] != true ? _n(d['at']) : 0)
       ];
+  @override
+  Future<int?> peek(Thread t) async => _n((await f.get('dm/${t.key}'))?['at']);
 
   @override
   Future<List<Bubble>> open(Thread t) async => [
@@ -126,7 +133,7 @@ class TibyanBridge extends Bridge {
 
   Future<List<Doc?>> _days() {
     final a = _arena();
-    return Future.wait([for (var i = 13; i >= 0; i--) f.get('day/d${a - i}').then<Doc?>((v) => v, onError: (_) => null)]);
+    return Future.wait([for (var i = kDays - 1; i >= 0; i--) f.get('day/d${a - i}').then<Doc?>((v) => v, onError: (_) => null)]);
   }
 
   @override
@@ -134,8 +141,8 @@ class TibyanBridge extends Bridge {
     final days = await _days();
     if (days.every((x) => x == null)) return null;
     int v(int i, String k) => _n(days[i]?[k]);
-    return AppStats(at: _now, activeDay: v(13, 'act'), daysTitle: 'من فتحوا التطبيق كل يوم', days: [for (var i = 0; i < 14; i++) DayPoint(_back(13 - i), v(i, 'act'))], groups: [
-      StatGroup('اليوم', [Stat('فتحوا التطبيق', v(13, 'act')), Stat('دقائق القراءة', v(13, 'rd')), Stat('دقائق الاستماع', v(13, 'ls')), Stat('التسميع', v(13, 'ts'))])
+    return AppStats(at: _now, activeDay: v(kDays - 1, 'act'), daysTitle: 'من فتحوا التطبيق كل يوم', days: [for (var i = 0; i < kDays; i++) DayPoint(_back(kDays - 1 - i), v(i, 'act'))], groups: [
+      StatGroup('اليوم', [Stat('فتحوا التطبيق', v(kDays - 1, 'act')), Stat('دقائق القراءة', v(kDays - 1, 'rd')), Stat('دقائق الاستماع', v(kDays - 1, 'ls')), Stat('التسميع', v(kDays - 1, 'ts'))])
     ]);
   }
 
@@ -159,17 +166,18 @@ class TibyanBridge extends Bridge {
     ]);
     final any = days.any((x) => x != null); // the app writes a day's document only for signed-in readers
     int v(int i, String k) => _n(days[i]?[k]);
-    int sum(String k) => [for (var i = 7; i < 14; i++) v(i, k)].fold(0, (x, y) => x + y);
+    int sum(String k) => [for (var i = kDays - 7; i < kDays; i++) v(i, k)].fold(0, (x, y) => x + y);
     return AppStats(
       at: _now,
       users: r[0],
       newWeek: r[2],
-      activeDay: any ? v(13, 'act') : null,
+      activeDay: any ? v(kDays - 1, 'act') : null,
       daysTitle: 'من فتحوا التطبيق كل يوم',
-      days: any ? [for (var i = 0; i < 14; i++) DayPoint(_back(13 - i), v(i, 'act'))] : const [],
+      days: any ? [for (var i = 0; i < kDays; i++) DayPoint(_back(kDays - 1 - i), v(i, 'act'))] : const [],
       groups: [
-        StatGroup('الحسابات', [Stat('كل المسجّلين', r[0]), Stat('جدد اليوم', r[1]), Stat('آخر 7 أيام', r[2]), Stat('آخر 30 يومًا', r[3])]),
-        if (any) StatGroup('نشاط المسجّلين اليوم', [Stat('فتحوا التطبيق', v(13, 'act')), Stat('دقائق القراءة', v(13, 'rd')), Stat('دقائق الاستماع', v(13, 'ls')), Stat('التسميع', v(13, 'ts'))]),
+        StatGroup('الحسابات', [Stat('كل المسجّلين', r[0]), Stat('جدد اليوم', r[1]), Stat('جدد 7 أيام', r[2]), Stat('جدد 30 يومًا', r[3])],
+            note: 'تبيان القرآن يعمل بلا حساب، ولا يعدّ من فتحه إلا إن سجّل. فهذه الأرقام لا تدل على عدد القرّاء.'),
+        if (any) StatGroup('نشاط المسجّلين اليوم', [Stat('فتحوا التطبيق', v(kDays - 1, 'act')), Stat('دقائق القراءة', v(kDays - 1, 'rd')), Stat('دقائق الاستماع', v(kDays - 1, 'ls')), Stat('التسميع', v(kDays - 1, 'ts'))]),
         if (any) StatGroup('نشاطهم في 7 أيام', [Stat('مرات الفتح اليومية', sum('act')), Stat('دقائق القراءة', sum('rd')), Stat('دقائق الاستماع', sum('ls')), Stat('التسميع', sum('ts'))]),
         StatGroup('المشاركة', [Stat('الدرر', r[4]), Stat('درر اليوم', r[5]), Stat('رسائل المنتدى', r[6]), Stat('المنتدى اليوم', r[7])]),
         StatGroup('الإدارة', [Stat('رسائل تنتظر', r[8]), Stat('البلاغات', r[9]), Stat('شيوخ المقرأة', r[10]), Stat('المشرفون', r[11])]),
@@ -208,8 +216,10 @@ class ChromaBridge extends Bridge {
   Future<List<Thread>> threads() async => [
         for (final d in await f.query('msgs', orderBy: 'at', desc: true, limit: 80))
           Thread(app.id, _s(d['id']),
-              name: _s(d['name']), last: _s(d['last']), at: _n(d['at']), waiting: d['wait'] == true, no: _s(d['num']), tag: d['kind'] == 'contrib' ? 'طلب مساهمة' : '')
+              name: _s(d['name']), last: _s(d['last']), at: _n(d['at']), waiting: d['wait'] == true, answered: d['wait'] != true && _n(d['ansAt']) > 0, answeredAt: _n(d['ansAt']), by: _s(d['ans']) == 'المطوّر' ? '' : _s(d['ans']), no: _s(d['num']), tag: d['kind'] == 'contrib' ? 'طلب مساهمة' : '')
       ];
+  @override
+  Future<int?> peek(Thread t) async => _n((await f.get('msgs/${t.key}'))?['at']);
 
   @override
   Future<List<Bubble>> open(Thread t) async => [
@@ -242,6 +252,22 @@ class ChromaBridge extends Bridge {
   @override
   Future<AppStats?> openStats() => open_();
 
+  static final Map<String, int> _past = {};
+  static Future<int?> _dayCount(int back) async {
+    final k = _dk(_back(back));
+    if (back > 1 && _past.isEmpty) {
+      try {
+        for (final e in (jsonDecode((await SharedPreferences.getInstance()).getString('chroma_days') ?? '{}') as Map).entries) {
+          _past['${e.key}'] = e.value as int;
+        }
+      } catch (_) {}
+    }
+    if (back > 1 && _past[k] != null) return _past[k];
+    final v = await _abacus(k);
+    if (back > 1 && v != null) _past[k] = v;
+    return v;
+  }
+
   static Future<int?> _abacus(String k) async {
     try {
       final r = await http.get(Uri.parse('https://abacus.jasoncameron.dev/get/quran-chroma-athari/$k')).timeout(const Duration(seconds: 12));
@@ -256,16 +282,19 @@ class ChromaBridge extends Bridge {
 
   /// The counters every copy of the app reports to, open to read without signing in.
   static Future<AppStats> open_() async {
-    final days = await Future.wait([for (var i = 13; i >= 0; i--) _abacus(_dk(_back(i)))]);
+    final days = await Future.wait([for (var i = kDays - 1; i >= 0; i--) _dayCount(i)]);
+    try {
+      await (await SharedPreferences.getInstance()).setString('chroma_days', jsonEncode(_past));
+    } catch (_) {}
     final k = await Future.wait([for (final x in const ['users', 'opens', 'videos', 'publish', 'saves', 'shares', 'minutes', 'users-ios', 'users-app', 'users-web', 'users-mac']) _abacus(x)]);
-    final wk = days.sublist(7);
+    final wk = days.sublist(kDays - 7);
     return AppStats(
       at: _now,
       activeDay: days.last,
       daysTitle: 'من فتحوا التطبيق كل يوم',
-      days: [for (var i = 0; i < 14; i++) DayPoint(_back(13 - i), days[i] ?? 0)],
+      days: [for (var i = 0; i < kDays; i++) DayPoint(_back(kDays - 1 - i), days[i] ?? 0)],
       groups: [
-        StatGroup('الزيارات', [Stat('فتحوه اليوم', days.last), Stat('أمس', days[12]), Stat('زيارات 7 أيام', wk.every((x) => x == null) ? null : wk.fold<int>(0, (a, b) => a + (b ?? 0))), Stat('مرات الفتح كلها', k[1])],
+        StatGroup('الزيارات', [Stat('فتحوه اليوم', days.last), Stat('أمس', days[kDays - 2]), Stat('زيارات 7 أيام', wk.every((x) => x == null) ? null : wk.fold<int>(0, (a, b) => a + (b ?? 0))), Stat('مرات الفتح كلها', k[1])],
             note: 'كل جهاز يُحسب مرة في اليوم. فمن فتحه 7 أيام يُحسب 7 زيارات، ومنها أجهزتك وتجاربك.'),
         StatGroup('صناعة المقاطع', [Stat('مقاطع كروما', k[2]), Stat('مقاطع بخلفية', k[3]), Stat('مرات الحفظ', k[4]), Stat('ضغط زر المشاركة', k[5])],
             note: 'هذه مقاطع صُنعت على الأجهزة، وليست منشورة في التطبيق. والمقطع الواحد قد يُحفظ أكثر من مرة.'),
@@ -350,6 +379,9 @@ class MuntaqayatBridge extends Bridge {
             last: _s(e.value.first['text']).isEmpty ? 'أرسل صورة' : _s(e.value.first['text']),
             at: [_n(e.value.first['at']), _n(e.value.first['replyAt'])].reduce((a, b) => a > b ? a : b),
             waiting: _s(e.value.first['reply']).isEmpty,
+            answered: _s(e.value.first['reply']).isNotEmpty,
+            answeredAt: _n(e.value.first['replyAt']),
+            by: ((e.value.first['replies'] as List?)?.lastOrNull as Map?)?['r'] == 'mod' ? 'أحد المشرفين' : '',
             tag: e.key.startsWith('dms') ? 'رسالة خاصة' : (_kinds[e.value.first['kind']] ?? ''),
             docs: e.value)
     ];
@@ -423,10 +455,10 @@ class MuntaqayatBridge extends Bridge {
       ('voices', [('status', '==', 'pending')]),
       ('backgrounds', [('status', '==', 'pending')]),
       ('orders', [('status', '==', 'جديد')]),
-      for (var i = 13; i >= 0; i--) ('users', [('joinedDay', '==', t - i)]),
+      for (var i = kDays - 1; i >= 0; i--) ('users', [('joinedDay', '==', t - i)]),
     ]);
     return AppStats(at: _now, users: r[0], newWeek: r[5], activeDay: r[1], activeWeek: r[2], daysTitle: 'المسجّلون الجدد كل يوم', days: [
-      for (var i = 0; i < 14; i++) DayPoint(_back(13 - i), r[12 + i] ?? 0)
+      for (var i = 0; i < kDays; i++) DayPoint(_back(kDays - 1 - i), r[12 + i] ?? 0)
     ], groups: [
       StatGroup('القرّاء', [Stat('كل المسجّلين', r[0]), Stat('جدد اليوم', r[4]), Stat('جدد 7 أيام', r[5]), Stat('جدد 30 يومًا', r[6])]),
       StatGroup('من فتحوا التطبيق', [Stat('اليوم', r[1]), Stat('آخر 7 أيام', r[2]), Stat('آخر 30 يومًا', r[3]), Stat('المشتركون', r[7])]),
@@ -489,6 +521,8 @@ class SheikhBridge extends Bridge {
             last: _s(e.value.first['text']).isEmpty ? _s(e.value.first['reply']) : _s(e.value.first['text']),
             at: _n(e.value.first['at']),
             waiting: e.value.any((x) => x['status'] == 'new'),
+            answered: e.value.every((x) => x['status'] != 'new') && _s(e.value.first['reply']).isNotEmpty,
+            answeredAt: _n(e.value.first['replyAt']),
             tag: 'سؤال للشيخ',
             forSheikh: true,
             docs: e.value)
@@ -560,12 +594,12 @@ class SheikhBridge extends Bridge {
       if (l.length > 1) good += _n(l[1]);
       if (l.length > 2) bad += _n(l[2]);
     }
-    final u = DateTime.now().toUtc(), days = [for (var i = 13; i >= 0; i--) DateTime(u.year, u.month, u.day - i)];
-    final week = [for (final d in days.sublist(7)) on(d)].fold<int>(0, (p, e) => p + e);
+    final u = DateTime.now().toUtc(), days = [for (var i = kDays - 1; i >= 0; i--) DateTime(u.year, u.month, u.day - i)];
+    final week = [for (final d in days.sublist(kDays - 7)) on(d)].fold<int>(0, (p, e) => p + e);
     return AppStats(at: _now, activeDay: on(days.last), daysTitle: 'القرّاء كل يوم', days: [
       for (final d in days) DayPoint(d, on(d))
     ], groups: [
-      StatGroup('القرّاء', [Stat('اليوم حتى الآن', on(days.last)), Stat('أمس', on(days[12])), Stat('زيارات 7 أيام', week), Stat('المشاركات', _n(m['shares']))],
+      StatGroup('القرّاء', [Stat('اليوم حتى الآن', on(days.last)), Stat('أمس', on(days[kDays - 2])), Stat('زيارات 7 أيام', week), Stat('المشاركات', _n(m['shares']))],
           note: 'كل جهاز يُحسب مرة في اليوم. ويحدّث الخادم هذه الأرقام 4 مرات يوميًا، فرقم اليوم متأخر ساعات.'),
       StatGroup('الأجوبة', [Stat('المشاهدات', views), Stat('أجوبة قُرئت', v.length), Stat('نفعهم', good), Stat('لم ينفعهم', bad)]),
     ]);
@@ -619,11 +653,41 @@ class SheikhBridge extends Bridge {
 class SadaBridge extends Bridge {
   SadaBridge(super.app, super.f);
 
+  /// Who wrote last, kept by the time of the last word so each conversation is asked once.
+  final Map<String, (int, bool)> _lastMine = {};
+
   @override
-  Future<List<Thread>> threads() async => [
-        for (final d in await f.query('threads', orderBy: 'at', desc: true, limit: 80))
-          Thread(app.id, _s(d['id']), name: _s(d['name']), last: _s(d['last']), at: _n(d['at']), waiting: d['su'] == true)
-      ];
+  Future<List<Thread>> threads() async {
+    final l = await f.query('threads', orderBy: 'at', desc: true, limit: 80);
+    // The app marks a letter «seen» as soon as it is opened, so whoever wrote last is looked at instead:
+    // a letter that was opened and never answered must not be lost.
+    var asked = 0;
+    await Future.wait([
+      for (final d in l)
+        if (d['su'] != true && d['uu'] != true && _lastMine[d['id']]?.$1 != _n(d['at']) && asked++ < 40)
+          f.query('threads/${d['id']}/msgs', orderBy: 'at', desc: true, limit: 1).then((m) {
+            if (m.isNotEmpty) _lastMine['${d['id']}'] = (_n(d['at']), m.first['by'] == 's');
+          }, onError: (_) {})
+    ]);
+    return [
+      for (final d in l)
+        () {
+          final mine = d['uu'] == true || (d['su'] != true && (_lastMine[d['id']]?.$2 ?? true));
+          return Thread(app.id, _s(d['id']),
+              name: _s(d['name']),
+              last: _s(d['last']),
+              at: _n(d['at']),
+              waiting: !mine,
+              openedOnly: !mine && d['su'] != true,
+              answered: mine,
+              answeredAt: mine ? _n(d['at']) : 0,
+              read: mine ? d['uu'] != true : null);
+        }()
+    ];
+  }
+
+  @override
+  Future<int?> peek(Thread t) async => _n((await f.get('threads/${t.key}'))?['at']);
 
   @override
   Future<List<Bubble>> open(Thread t) async => [
@@ -741,7 +805,7 @@ class LibraryBridge extends Bridge {
     return [
       for (final e in by.entries)
         Thread(app.id, e.key,
-            name: _s(e.value.first['name']), no: _s(e.value.first['pid']), last: _s(e.value.first['text']), at: _n(e.value.first['at']), waiting: e.value.any((x) => _s(x['reply']).isEmpty), docs: e.value)
+            name: _s(e.value.first['name']), no: _s(e.value.first['pid']), last: _s(e.value.first['text']), at: _n(e.value.first['at']), waiting: e.value.any((x) => _s(x['reply']).isEmpty), answered: e.value.every((x) => _s(x['reply']).isNotEmpty), docs: e.value)
     ];
   }
 
@@ -810,8 +874,17 @@ class LedgerBridge extends Bridge {
 
   @override
   Future<List<Thread>> threads() async => [
-        for (final d in await f.query('requests', where: [('open', '==', true)], limit: 50))
-          Thread(app.id, _s(d['id']), name: _s(d['name']), no: _n(d['num']) > 0 ? '${_n(d['num'])}' : '', last: _s(d['text']), at: _n(d['at']), waiting: true, tag: 'طلب فتح المجاني', docs: [d])
+        for (final d in await f.query('requests', orderBy: 'at', desc: true, limit: 50))
+          Thread(app.id, _s(d['id']),
+              name: _s(d['name']),
+              no: _n(d['num']) > 0 ? '${_n(d['num'])}' : '',
+              last: _s(d['text']),
+              at: _n(d['at']),
+              waiting: d['open'] == true,
+              answered: d['open'] != true,
+              by: '',
+              tag: d['open'] == true ? 'طلب فتح المجاني' : (d['granted'] == true ? 'قبلتَ طلبه' : 'أغلقتَ طلبه'),
+              docs: [d])
       ];
   @override
   Future<List<Bubble>> open(Thread t) async => [Bubble(t.last, t.at)];
@@ -820,7 +893,9 @@ class LedgerBridge extends Bridge {
   @override
   String note(Thread t) => 'كتب ${_n(t.docs.first['w'])} قيدًا، وعنده ${_n(t.docs.first['p'])} شخصًا. لا مراسلة في هذا التطبيق، وإنما تقبل الطلب أو تغلقه.';
   @override
-  List<Act> acts(Thread t) => [
+  List<Act> acts(Thread t) => !t.waiting
+      ? const []
+      : [
         Act('افتح له المجاني', () => f.commit([Put('users/${t.key}', {'grant': true}, mustExist: true), Put('requests/${t.key}', {'open': false, 'granted': true}, mustExist: true)]),
             ask: 'يصير الدفتر مفتوحًا له بلا اشتراك.'),
         Act('أغلق الطلب', () => f.commit([Put('requests/${t.key}', {'open': false}, mustExist: true)])),
@@ -840,10 +915,10 @@ class LedgerBridge extends Bridge {
       ('users', [('plan', '==', 'g')]),
       ('users', [('lapsed', '==', true)]),
       ('requests', [('open', '==', true)]),
-      for (var i = 13; i >= 0; i--) ('users', [('at', '>=', _back(i)), ('at', '<', DateTime(now.year, now.month, now.day - i + 1))]),
+      for (var i = kDays - 1; i >= 0; i--) ('users', [('at', '>=', _back(i)), ('at', '<', DateTime(now.year, now.month, now.day - i + 1))]),
     ]);
     return AppStats(at: _now, users: r[0], newWeek: r[2], daysTitle: 'المسجّلون الجدد كل يوم', days: [
-      for (var i = 0; i < 14; i++) DayPoint(_back(13 - i), r[10 + i] ?? 0)
+      for (var i = 0; i < kDays; i++) DayPoint(_back(kDays - 1 - i), r[10 + i] ?? 0)
     ], groups: [
       StatGroup('الحسابات', [Stat('كل المسجّلين', r[0]), Stat('جدد اليوم', r[1]), Stat('جدد 7 أيام', r[2]), Stat('جدد 30 يومًا', r[3])]),
       StatGroup('الاشتراك', [Stat('المشتركون', r[4]), Stat('شهري', r[5]), Stat('سنوي', r[6]), Stat('مفتوح مجانًا', r[7]), Stat('انتهى اشتراكهم', r[8]), Stat('طلبات تنتظر', r[9])]),

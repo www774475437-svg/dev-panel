@@ -70,11 +70,12 @@ class Hub extends ChangeNotifier {
     }
     for (final a in [...kApps, ..._custom]) {
       try {
-        final s = _p.getString('st2_${a.id}'), o = _p.getString('out_${a.id}');
+        final s = _p.getString('st3_${a.id}'), o = _p.getString('out_${a.id}');
         if (s != null) stats[a.id] = AppStats.fromJson(jsonDecode(s) as Map);
         if (o != null) outside[a.id] = Outside.fromJson(jsonDecode(o) as Map);
       } catch (_) {}
     }
+    _loadDesk();
     started = true;
     notifyListeners();
     unawaited(refresh());
@@ -213,7 +214,15 @@ class Hub extends ChangeNotifier {
     }
     if (s != null) {
       stats[a.id] = s;
-      _p.setString('st2_${a.id}', jsonEncode(s.toJson()));
+      if (s.users != null) {
+        final h = _hist[a.id] ??= {};
+        h[_dayKey(DateTime.now())] = s.users!;
+        while (h.length > 60) {
+          h.remove(h.keys.first);
+        }
+        _p.setString('hist', jsonEncode(_hist));
+      }
+      _p.setString('st3_${a.id}', jsonEncode(s.toJson()));
     } else if (err.isNotEmpty) {
       final o = stats[a.id];
       stats[a.id] = AppStats(
@@ -324,14 +333,17 @@ class Hub extends ChangeNotifier {
 
   // ------------------------------------------------------------ what the screens ask for
 
-  List<Thread> get threads => [for (final a in shown) ...?_threads[a.id]]..sort((a, b) => b.at.compareTo(a.at));
+  List<Thread> get threads => [for (final a in shown) ...?_threads[a.id]]..sort((a, b) {
+      final p = (pins.contains(b.id) ? 1 : 0) - (pins.contains(a.id) ? 1 : 0);
+      return p != 0 ? p : b.at.compareTo(a.at);
+    });
   List<Report> get reports => [for (final a in shown) ...?_reports[a.id]]..sort((a, b) => b.at.compareTo(a.at));
   List<Thread> threadsOf(String id) => _threads[id] ?? const [];
   List<Report> reportsOf(String id) => _reports[id] ?? const [];
 
   /// Those who wait for the developer himself (the sheikhs' questions are counted apart).
-  List<Thread> get waiting => [for (final t in threads) if (t.waiting && !t.forSheikh) t];
-  int waitingOf(String id) => threadsOf(id).where((t) => t.waiting && !t.forSheikh).length + reportsOf(id).length;
+  List<Thread> get waiting => [for (final t in threads) if (waits(t) && !t.forSheikh) t];
+  int waitingOf(String id) => threadsOf(id).where((t) => waits(t) && !t.forSheikh).length + reportsOf(id).length;
 
   int? sum(int? Function(AppStats) f) {
     int? n;
@@ -354,23 +366,124 @@ class Hub extends ChangeNotifier {
   /// Apps whose chart counts people opening them (the others chart new members).
   static const opensChart = {'tibyan', 'chroma', 'ibnshabira', 'salman'};
 
-  /// The last fourteen days, those apps added together.
-  List<DayPoint> get opens {
-    final n = DateTime.now();
+  /// The last [n] days, those apps added together.
+  List<DayPoint> opens([int n = 14]) {
+    final t = DateTime.now(), sums = <DateTime, num>{};
+    for (final a in shown) {
+      if (!opensChart.contains(a.id)) continue;
+      for (final x in stats[a.id]?.days ?? const <DayPoint>[]) {
+        final d = DateTime(x.day.year, x.day.month, x.day.day);
+        sums[d] = (sums[d] ?? 0) + x.v;
+      }
+    }
     return [
-      for (var i = 13; i >= 0; i--)
+      for (var i = n - 1; i >= 0; i--)
         () {
-          final d = DateTime(n.year, n.month, n.day - i);
-          num v = 0;
-          for (final a in shown) {
-            if (!opensChart.contains(a.id)) continue;
-            for (final x in stats[a.id]?.days ?? const <DayPoint>[]) {
-              if (x.day.year == d.year && x.day.month == d.month && x.day.day == d.day) v += x.v;
-            }
-          }
-          return DayPoint(d, v);
+          final d = DateTime(t.year, t.month, t.day - i);
+          return DayPoint(d, sums[d] ?? 0);
         }()
     ];
+  }
+
+  /// The [n] whole days before today against the [n] before them, in percent; null when there is nothing to compare.
+  static int? change(List<DayPoint> d, int n) {
+    if (d.length < 2 * n + 1) return null;
+    num s(int from) => d.sublist(from, from + n).fold<num>(0, (a, b) => a + b.v);
+    final now = s(d.length - 1 - n), old = s(d.length - 1 - 2 * n);
+    return old == 0 ? null : ((now - old) * 100 / old).round();
+  }
+
+  // ------------------------------------------------------------ his own desk (kept on this phone)
+
+  Set<String> pins = {}, follow = {};
+  Map<String, int> done = {}; // closed without an answer, by the time of the last word
+  Map<String, String> drafts = {}, notes = {};
+  List<String> ready = [];
+  Map<String, int> sent = {}; // how many answers he sent from here each day
+  Map<String, Map<String, int>> _hist = {}; // how many members each app had each day
+
+  static const _firstReady = [
+    'وعليكم السلام ورحمة الله وبركاته. وصلت رسالتك، وسأنظر فيها بإذن الله.',
+    'جزاك الله خيرًا على التنبيه. سيُصحَّح في التحديث القادم بإذن الله.',
+    'بارك الله فيك. اقتراحك نافع، وقد سجّلته.',
+    'أرسل لي صورة من الشاشة حتى أعرف المشكلة.',
+  ];
+
+  static String _dayKey(DateTime d) => '${d.year}-${'${d.month}'.padLeft(2, '0')}-${'${d.day}'.padLeft(2, '0')}';
+
+  void _loadDesk() {
+    try {
+      final m = jsonDecode(_p.getString('desk') ?? '{}') as Map;
+      pins = {for (final x in m['pins'] as List? ?? const []) '$x'};
+      follow = {for (final x in m['follow'] as List? ?? const []) '$x'};
+      done = {for (final e in (m['done'] as Map? ?? const {}).entries) '${e.key}': e.value as int};
+      drafts = {for (final e in (m['drafts'] as Map? ?? const {}).entries) '${e.key}': '${e.value}'};
+      notes = {for (final e in (m['notes'] as Map? ?? const {}).entries) '${e.key}': '${e.value}'};
+      sent = {for (final e in (m['sent'] as Map? ?? const {}).entries) '${e.key}': e.value as int};
+      ready = [for (final x in m['ready'] as List? ?? _firstReady) '$x'];
+      _hist = {
+        for (final e in (jsonDecode(_p.getString('hist') ?? '{}') as Map).entries) '${e.key}': {for (final x in (e.value as Map).entries) '${x.key}': x.value as int}
+      };
+    } catch (_) {
+      ready = [..._firstReady];
+    }
+  }
+
+  void _keepDesk() {
+    _p.setString('desk', jsonEncode({'pins': [...pins], 'follow': [...follow], 'done': done, 'drafts': drafts, 'notes': notes, 'sent': sent, 'ready': ready}));
+    notifyListeners();
+  }
+
+  /// Waits for him: the person wrote last, and he did not close the conversation after that word.
+  bool waits(Thread t) => t.waiting && (done[t.id] ?? 0) < t.at;
+  bool closed(Thread t) => t.waiting && (done[t.id] ?? 0) >= t.at;
+
+  void pin(Thread t) {
+    pins.contains(t.id) ? pins.remove(t.id) : pins.add(t.id);
+    _keepDesk();
+  }
+
+  void toFollow(Thread t) {
+    follow.contains(t.id) ? follow.remove(t.id) : follow.add(t.id);
+    _keepDesk();
+  }
+
+  void finish(Thread t, bool on) {
+    on ? done[t.id] = t.at : done.remove(t.id);
+    _keepDesk();
+  }
+
+  void draft(Thread t, String x) {
+    x.trim().isEmpty ? drafts.remove(t.id) : drafts[t.id] = x;
+    _keepDesk();
+  }
+
+  void note(Thread t, String x) {
+    x.trim().isEmpty ? notes.remove(t.id) : notes[t.id] = x.trim();
+    _keepDesk();
+  }
+
+  void setReady(List<String> l) {
+    ready = l;
+    _keepDesk();
+  }
+
+  int get sentToday => sent[_dayKey(DateTime.now())] ?? 0;
+  int get sentWeek {
+    final n = DateTime.now();
+    return [for (var i = 0; i < 7; i++) sent[_dayKey(DateTime(n.year, n.month, n.day - i))] ?? 0].fold(0, (a, b) => a + b);
+  }
+
+  /// The same conversation as it stands after the last reading.
+  Thread? freshOf(Thread t) => threadsOf(t.app).where((x) => x.key == t.key).firstOrNull;
+
+  /// How many members an app gained since the last day it was read, and that day.
+  (int, String)? grew(String id) {
+    final h = _hist[id];
+    if (h == null) return null;
+    final today = _dayKey(DateTime.now()), old = [for (final k in h.keys) if (k.compareTo(today) < 0) k]..sort();
+    if (old.isEmpty || h[today] == null) return null;
+    return (h[today]! - h[old.last]!, old.last);
   }
 
   // ------------------------------------------------------------ acting
@@ -388,7 +501,14 @@ class Hub extends ChangeNotifier {
 
   Future<String?> reply(Thread t, String text) async {
     final e = await _try(() => bridges[t.app]!.reply(t, text));
-    if (e == null) unawaited(_lettersOf(t.app));
+    if (e == null) {
+      drafts.remove(t.id);
+      final d = _dayKey(DateTime.now());
+      sent[d] = (sent[d] ?? 0) + 1;
+      done.remove(t.id);
+      _keepDesk();
+      await _lettersOf(t.app);
+    }
     return e;
   }
 
