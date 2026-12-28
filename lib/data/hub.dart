@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../generated/fb_config.g.dart';
+import '../services/fb_config.dart';
 import '../services/fire.dart';
 import '../services/google.dart';
 import 'apps.dart';
@@ -54,9 +55,7 @@ class Hub extends ChangeNotifier {
       _custom = [for (final x in jsonDecode(_p.getString('custom') ?? '[]') as List) AppDef.fromJson(x as Map)];
     } catch (_) {}
     for (final a in kApps) {
-      final c = kFb[a.id];
-      if (c == null) continue;
-      final b = Bridge.of(a, Fire(c));
+      final b = Bridge.of(a, Fire(kFb[a.id] ?? const FbConfig(key: '', project: '')));
       if (b == null) continue;
       bridges[a.id] = b;
       b.f.onSignedOut = () => _forget(a.id);
@@ -65,12 +64,13 @@ class Hub extends ChangeNotifier {
         if (s != null) {
           final m = jsonDecode(s) as Map;
           b.f.restore('${m['uid']}', '${m['email']}', '${m['refresh']}');
+          b.secret = '${m['x'] ?? ''}';
         }
       } catch (_) {}
     }
     for (final a in [...kApps, ..._custom]) {
       try {
-        final s = _p.getString('st3_${a.id}'), o = _p.getString('out_${a.id}');
+        final s = _p.getString('st4_${a.id}'), o = _p.getString('out_${a.id}');
         if (s != null) stats[a.id] = AppStats.fromJson(jsonDecode(s) as Map);
         if (o != null) outside[a.id] = Outside.fromJson(jsonDecode(o) as Map);
       } catch (_) {}
@@ -139,6 +139,39 @@ class Hub extends ChangeNotifier {
     }
   }
 
+  /// The apps that do not enter by Google: an e-mail and its password, or the developer's code, typed by him.
+  Future<String?> linkWith(String id, {String mail = '', String password = '', String code = ''}) async {
+    final b = bridges[id]!;
+    try {
+      if (b.linkKind == 'code') {
+        b.secret = code.trim();
+        b.f.restore('dev', kDevEmail, 'code');
+      } else {
+        await b.f.signInPassword(mail, password);
+      }
+      final e = await b.afterSignIn();
+      if (e != null) {
+        b.f.signOut();
+        b.secret = '';
+        notifyListeners();
+        return e;
+      }
+      await _keys.write(key: 'fb_$id', value: jsonEncode({'uid': b.f.uid, 'email': b.f.email, 'refresh': b.f.refresh, 'x': b.secret}));
+      notifyListeners();
+      unawaited(_statsOf(b.app));
+      return null;
+    } on FireError catch (e) {
+      b.f.signOut();
+      return e.ar;
+    } catch (_) {
+      b.f.signOut();
+      return 'تعذّر الربط.';
+    }
+  }
+
+  /// Runs one action of a feature. Null when done, else why not.
+  Future<String?> run(Act a) => _try(a.run);
+
   Future<void> _forget(String id) async {
     _threads.remove(id);
     _reports.remove(id);
@@ -148,6 +181,7 @@ class Hub extends ChangeNotifier {
   }
 
   Future<void> unlink(String id) async {
+    await bridges[id]?.beforeSignOut();
     bridges[id]?.f.signOut();
     await _forget(id);
   }
@@ -222,7 +256,7 @@ class Hub extends ChangeNotifier {
         }
         _p.setString('hist', jsonEncode(_hist));
       }
-      _p.setString('st3_${a.id}', jsonEncode(s.toJson()));
+      _p.setString('st4_${a.id}', jsonEncode(s.toJson()));
     } else if (err.isNotEmpty) {
       final o = stats[a.id];
       stats[a.id] = AppStats(
@@ -296,11 +330,14 @@ class Hub extends ChangeNotifier {
     ('salman', 'موقع سلمان العماد', 'https://$kOwner.github.io/alemad/'),
     ('sada', 'خادم صدى السلفية', 'https://sada-bot.www774475437.workers.dev/app/stats'),
     ('alaudi', 'خادم موفق العودي', 'https://muwaffaq-transfer.www774475437.workers.dev/app/stats'),
+    ('alhashidi', 'خادم الشيخ فيصل', 'https://alhashidi-books.www774475437.workers.dev/api/config'),
+    ('alhashidi', 'موقع الشيخ فيصل', 'https://faisalalhashidi.com'),
+    ('masjid', 'خادم ترجمة المسجد', 'https://masjid-translate-api.www774475437.workers.dev/health'),
   ];
   List<(String, String, String)> get doors => [
         for (final d in _doors) if (all.any((a) => a.id == d.$1)) d,
         for (final a in all) if (a.custom && a.site.startsWith('https://')) (a.id, 'موقع ${a.name}', a.site),
-        for (final a in all) if (bridges.containsKey(a.id)) (a.id, 'قاعدة بيانات ${a.name}', 'fb:${a.id}'),
+        for (final a in all) if (bridges[a.id]?.usesFire ?? false) (a.id, 'قاعدة بيانات ${a.name}', 'fb:${a.id}'),
       ];
 
   Future<void> check() async {

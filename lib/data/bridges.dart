@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../services/fire.dart';
 import 'apps.dart';
+import 'features.dart';
 import 'models.dart';
 
 int _n(Object? v) => v is num ? v.toInt() : 0;
@@ -26,6 +27,22 @@ abstract class Bridge {
   final AppDef app;
   final Fire f;
   Bridge(this.app, this.f);
+
+  /// How he proves himself to this app: 'google', 'mail' (e-mail and password), or 'code' (the developer's code).
+  String get linkKind => 'google';
+
+  /// What the app's own server gave this panel to be known by (kept in the phone's keychain).
+  String secret = '';
+
+  /// False where the app has no Firestore of its own to knock on.
+  bool get usesFire => true;
+
+  /// After Google or the password said who he is: whatever else the app asks. Null when all is well.
+  Future<String?> afterSignIn() async => null;
+  Future<void> beforeSignOut() async {}
+
+  /// What this app has of its own, beyond letters and numbers.
+  List<Feature> get features => featuresOf(this);
 
   Future<List<Thread>> threads() async => const [];
   Future<List<Bubble>> open(Thread t) async => const [];
@@ -69,6 +86,8 @@ abstract class Bridge {
 
   static Bridge? of(AppDef a, Fire f) => switch (a.id) {
         'tibyan' => TibyanBridge(a, f),
+        'alhashidi' => HashidiBridge(a, f),
+        'masjid' => MasjidBridge(a, f),
         'chroma' => ChromaBridge(a, f),
         'muntaqayat' => MuntaqayatBridge(a, f),
         'ibnshabira' || 'salman' => SheikhBridge(a, f),
@@ -131,25 +150,10 @@ class TibyanBridge extends Bridge {
   /// The app's own day number: it turns at two in the morning, universal time.
   int _arena() => (DateTime.now().toUtc().millisecondsSinceEpoch - 2 * 3600000) ~/ 86400000;
 
-  Future<List<Doc?>> _days() {
-    final a = _arena();
-    return Future.wait([for (var i = kDays - 1; i >= 0; i--) f.get('day/d${a - i}').then<Doc?>((v) => v, onError: (_) => null)]);
-  }
-
-  @override
-  Future<AppStats?> openStats() async {
-    final days = await _days();
-    if (days.every((x) => x == null)) return null;
-    int v(int i, String k) => _n(days[i]?[k]);
-    return AppStats(at: _now, activeDay: v(kDays - 1, 'act'), daysTitle: 'من فتحوا التطبيق كل يوم', days: [for (var i = 0; i < kDays; i++) DayPoint(_back(kDays - 1 - i), v(i, 'act'))], groups: [
-      StatGroup('اليوم', [Stat('فتحوا التطبيق', v(kDays - 1, 'act')), Stat('دقائق القراءة', v(kDays - 1, 'rd')), Stat('دقائق الاستماع', v(kDays - 1, 'ls')), Stat('التسميع', v(kDays - 1, 'ts'))])
-    ]);
-  }
-
   @override
   Future<AppStats> stats() async {
     final d0 = _day0.millisecondsSinceEpoch, w = _back(6).millisecondsSinceEpoch, m = _back(29).millisecondsSinceEpoch;
-    final days = await _days();
+    final a = _arena();
     final r = await counts([
       ('users', []),
       ('users', [('at', '>=', d0)]),
@@ -163,24 +167,31 @@ class TibyanBridge extends Bridge {
       ('reports', []),
       ('msheikhs', []),
       ('mods', []),
+      // every copy of the app has one paper in «use», with or without an account
+      ('use', [('l', '>', 0)]),
+      ('use', [('f', '>=', a - 6), ('f', '<=', a)]), // a link's paper keeps a time there, not a day
+      ('use', [('l', '>=', a - 6)]),
+      ('umrah', []),
+      ('errs', []),
+      for (var i = 13; i >= 0; i--) ('use', [('h.d${a - i}.r', '>=', 0)]),
     ]);
-    final any = days.any((x) => x != null); // the app writes a day's document only for signed-in readers
-    int v(int i, String k) => _n(days[i]?[k]);
-    int sum(String k) => [for (var i = kDays - 7; i < kDays; i++) v(i, k)].fold(0, (x, y) => x + y);
+    final days = r.sublist(17), any = days.any((x) => x != null);
+    final mins = await Future.wait([for (final k in ['r', 'l', 't']) f.sum('use', 'h.d$a.$k', where: [('h.d$a.$k', '>=', 0)])]);
     return AppStats(
       at: _now,
-      users: r[0],
-      newWeek: r[2],
-      activeDay: any ? v(kDays - 1, 'act') : null,
+      users: r[12],
+      newWeek: r[13],
+      activeDay: days.last,
+      activeWeek: r[14],
       daysTitle: 'من فتحوا التطبيق كل يوم',
-      days: any ? [for (var i = 0; i < kDays; i++) DayPoint(_back(kDays - 1 - i), v(i, 'act'))] : const [],
+      days: any ? [for (var i = 0; i < 14; i++) DayPoint(_back(13 - i), days[i] ?? 0)] : const [],
       groups: [
-        StatGroup('الحسابات', [Stat('كل المسجّلين', r[0]), Stat('جدد اليوم', r[1]), Stat('جدد 7 أيام', r[2]), Stat('جدد 30 يومًا', r[3])],
-            note: 'تبيان القرآن يعمل بلا حساب، ولا يعدّ من فتحه إلا إن سجّل. فهذه الأرقام لا تدل على عدد القرّاء.'),
-        if (any) StatGroup('نشاط المسجّلين اليوم', [Stat('فتحوا التطبيق', v(kDays - 1, 'act')), Stat('دقائق القراءة', v(kDays - 1, 'rd')), Stat('دقائق الاستماع', v(kDays - 1, 'ls')), Stat('التسميع', v(kDays - 1, 'ts'))]),
-        if (any) StatGroup('نشاطهم في 7 أيام', [Stat('مرات الفتح اليومية', sum('act')), Stat('دقائق القراءة', sum('rd')), Stat('دقائق الاستماع', sum('ls')), Stat('التسميع', sum('ts'))]),
-        StatGroup('المشاركة', [Stat('الدرر', r[4]), Stat('درر اليوم', r[5]), Stat('رسائل المنتدى', r[6]), Stat('المنتدى اليوم', r[7])]),
-        StatGroup('الإدارة', [Stat('رسائل تنتظر', r[8]), Stat('البلاغات', r[9]), Stat('شيوخ المقرأة', r[10]), Stat('المشرفون', r[11])]),
+        StatGroup('القرّاء', [Stat('كل من استعمله', r[12]), Stat('فتحوه اليوم', days.last), Stat('أمس', days[12]), Stat('نشطون في 7 أيام', r[14]), Stat('بدأوا في 7 أيام', r[13])],
+            note: 'كل نسخة من التطبيق تُحسب مرة، بحساب أو بلا حساب. بدأ العدّ من نسخة 25 ديسمبر، فمن لم يحدّث لا يظهر.'),
+        StatGroup('اليوم', [Stat('دقائق القراءة', mins[0]), Stat('دقائق الاستماع', mins[1]), Stat('مرات التسميع', mins[2])]),
+        StatGroup('الحسابات', [Stat('كل المسجّلين', r[0]), Stat('جدد اليوم', r[1]), Stat('جدد 7 أيام', r[2]), Stat('جدد 30 يومًا', r[3])]),
+        StatGroup('المشاركة', [Stat('الدرر', r[4]), Stat('درر اليوم', r[5]), Stat('رسائل المنتدى', r[6]), Stat('المنتدى اليوم', r[7]), Stat('في مسابقة العمرة', r[15])]),
+        StatGroup('الإدارة', [Stat('رسائل تنتظر', r[8]), Stat('البلاغات', r[9]), Stat('شيوخ المقرأة', r[10]), Stat('المشرفون', r[11]), Stat('أنواع الأعطال', r[16])]),
       ],
     );
   }
@@ -934,3 +945,148 @@ class LedgerBridge extends Bridge {
         Put('meta/config', {'news': {'t': text, 'to': 'all', 'at': _now}})
       ]);
 }
+
+// ================================================================ الشيخ فيصل الحاشدي
+
+/// This app keeps everything in its own service. He enters with the e-mail and password of his account
+/// there; the service asks Google whose e-mail it is, and knows the developer by it.
+class HashidiBridge extends Bridge {
+  HashidiBridge(super.app, super.f);
+  static const _api = 'https://alhashidi-books.www774475437.workers.dev/api';
+
+  @override
+  String get linkKind => 'mail';
+  @override
+  bool get usesFire => false;
+
+  Future<Map<String, dynamic>> call(String method, String path, [Map<String, dynamic>? body]) async {
+    final req = http.Request(method, Uri.parse('$_api$path'));
+    if (secret.isNotEmpty) req.headers['x-key'] = secret;
+    if (body != null) {
+      req.headers['content-type'] = 'application/json';
+      req.body = jsonEncode(body);
+    }
+    late http.Response res;
+    try {
+      res = await http.Response.fromStream(await req.send().timeout(const Duration(seconds: 20)));
+    } catch (_) {
+      throw const FireError('NETWORK', '');
+    }
+    Map<String, dynamic> d = {};
+    try {
+      d = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+    } catch (_) {}
+    if (res.statusCode == 401) throw const FireError('UNAUTHENTICATED', '');
+    if (res.statusCode >= 300) throw FireError(res.statusCode == 403 ? 'PERMISSION_DENIED' : '${res.statusCode}', '${d['error'] ?? ''}');
+    return d;
+  }
+
+  @override
+  Future<String?> afterSignIn() async {
+    final had = secret;
+    try {
+      if (secret.isEmpty) secret = '${(await call('POST', '/hello', {'name': ''}))['key'] ?? ''}';
+      final r = await call('POST', '/mail', {'idToken': await f.idToken()});
+      if (r['verified'] != true) return 'بريدك في هذا التطبيق لم يُؤكَّد بعد. افتح رسالة التأكيد التي وصلتك منه ثم أعد المحاولة.';
+      if ((r['me'] as Map?)?['role'] != 'dev') {
+        await beforeSignOut();
+        return 'هذا البريد ليس بريد المطوّر في تطبيق الشيخ فيصل.';
+      }
+      return null;
+    } on FireError catch (e) {
+      if (had.isEmpty) secret = '';
+      return e.message.isNotEmpty ? e.message : e.ar;
+    }
+  }
+
+  @override
+  Future<void> beforeSignOut() async {
+    try {
+      if (secret.isNotEmpty) await call('POST', '/mail/out', {});
+    } catch (_) {}
+    secret = '';
+  }
+
+  @override
+  Future<AppStats> stats() async {
+    final m = await call('GET', '/stats');
+    int? n(String k) => (m[k] as num?)?.toInt();
+    return AppStats(at: _now, users: n('accounts'), activeDay: n('seen'), activeWeek: n('week'), groups: [
+      StatGroup('الحسابات', [Stat('كل الحسابات', n('accounts')), Stat('جدد اليوم', n('today')), Stat('فتحوه اليوم', n('seen')), Stat('فتحوه في 7 أيام', n('week'))],
+          note: 'كل جوال يفتح التطبيق يُعطى حسابًا، سجّل ببريده أو لم يسجّل.'),
+      StatGroup('اسأل الشيخ', [Stat('كل الأسئلة', n('q')), Stat('تنتظر الجواب', n('open')), Stat('أُجيبت', n('answered')), Stat('أسئلة اليوم', n('qToday'))]),
+      StatGroup('المحتوى', [Stat('الإعجابات', n('likes')), Stat('الدرر', n('durar')), Stat('كتب مضافة', n('books')), Stat('المشرفون', n('staff')), Stat('المحظورون', n('blocked'))]),
+    ]);
+  }
+
+  @override
+  bool get hasNotice => true;
+  @override
+  Future<String> notice() async => _s(((await call('GET', '/me'))['config'] as Map?)?['word']);
+
+  /// «كلمة الشيخ لمن يسأل»: the line shown above the asking box.
+  @override
+  Future<void> setNotice(String text) => call('PUT', '/config', {'word': text});
+
+  @override
+  bool get hasHelpers => true;
+  @override
+  Future<List<Helper>> helpers() async => [
+        for (final x in ((await call('GET', '/staff'))['list'] as List? ?? const []))
+          if ((x as Map)['role'] != 'dev')
+            Helper('${x['id']}', _s(x['name']).isEmpty ? (_s(x['email']).isEmpty ? 'رقم ${x['id']}' : _s(x['email'])) : _s(x['name']), x['role'] == 'sheikh' ? 'الشيخ' : 'مشرف')
+      ];
+
+  /// Their permissions are set inside the app, where each has his own.
+  @override
+  Future<void> dropHelper(Helper h) => throw const FireError('IN_APP', '');
+}
+
+// ================================================================ ترجمة المسجد
+
+/// Its numbers open with the developer's code, the same one he types in the app's own developer box.
+class MasjidBridge extends Bridge {
+  MasjidBridge(super.app, super.f);
+  static const _api = 'https://masjid-translate-api.www774475437.workers.dev';
+
+  @override
+  String get linkKind => 'code';
+  @override
+  bool get usesFire => false;
+
+  Future<Map<String, dynamic>> read() async {
+    late http.Response r;
+    try {
+      r = await http.get(Uri.parse('$_api/dev-stats?code=${Uri.encodeQueryComponent(secret)}')).timeout(const Duration(seconds: 20));
+    } catch (_) {
+      throw const FireError('NETWORK', '');
+    }
+    if (r.statusCode == 403) throw const FireError('FORBIDDEN', '');
+    if (r.statusCode != 200) throw FireError('${r.statusCode}', '');
+    return jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>;
+  }
+
+  @override
+  Future<String?> afterSignIn() async {
+    try {
+      await read();
+      return null;
+    } on FireError catch (e) {
+      return e.ar;
+    }
+  }
+
+  @override
+  Future<AppStats> stats() async {
+    final m = await read(), l = [for (final x in m['months'] as List? ?? const []) x as Map];
+    int n(Map x, String k) => _n(x[k]);
+    final now = l.where((x) => x['month'] == m['now']).firstOrNull ?? const {};
+    int all(String k) => l.fold(0, (a, x) => a + n(x, k));
+    return AppStats(at: _now, groups: [
+      StatGroup('هذا الشهر', [Stat('بثوث فُتحت', n(now, 'rooms')), Stat('متابعون دخلوا', n(now, 'watch')), Stat('أعلى حضور معًا', n(now, 'peak')), Stat('جمل تُرجمت', n(now, 'segs'))],
+          note: 'حدّ الشهر ${_n(m['limit'])} متابع، حتى يبقى البث داخل المجاني.'),
+      StatGroup('منذ البداية', [Stat('بثوث', all('rooms')), Stat('متابعون', all('watch')), Stat('جمل تُرجمت', all('segs')), Stat('أشهر فيها بث', l.length)]),
+    ]);
+  }
+}
+

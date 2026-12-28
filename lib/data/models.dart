@@ -112,6 +112,38 @@ class AppStats {
       );
 }
 
+/// One line of a list inside a feature.
+class FRow {
+  final String title, sub, trail;
+
+  /// Asks for the eye: a fault, something waiting.
+  final bool hot;
+  final List<Act> acts;
+  const FRow(this.title, {this.sub = '', this.trail = '', this.hot = false, this.acts = const []});
+}
+
+class FSection {
+  final String title, note;
+  final List<FRow> rows;
+  const FSection(this.title, this.rows, {this.note = ''});
+}
+
+/// What one feature shows when opened.
+class FData {
+  final List<StatGroup> groups;
+  final List<DayPoint> days;
+  final String daysTitle, note;
+  final List<FSection> sections;
+  const FData({this.groups = const [], this.days = const [], this.daysTitle = '', this.note = '', this.sections = const []});
+}
+
+/// Something one app has of its own: its readers, its faults, its orders… [icon] is a name the screens know.
+class Feature {
+  final String id, title, sub, icon;
+  final Future<FData> Function() load;
+  const Feature(this.id, this.title, this.sub, this.icon, this.load);
+}
+
 class Helper {
   final String id, name, role;
   const Helper(this.id, this.name, this.role);
