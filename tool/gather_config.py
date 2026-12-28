@@ -17,6 +17,7 @@ SRC = {
     'ledger': ('smart-ledger', 'lib/services/account.dart'),
     'haramain': ('alharamain-foods', 'firebase-config.js'),
     'sanad': ('sanad', 'firebase/google-services.json'),
+    'alhashidi': ('alhashidi', 'lib/services/mail.dart', 'lib/services/push.dart'),
 }
 
 # each app's own icon as it stands today; when one cannot be read, the kept copy stays
@@ -34,6 +35,7 @@ ICONS = {
     'masmou3': ('masmou3', 'assets/images/icon.png'),
     'sathi': ('sathi', 'ios/Sathi/Assets.xcassets/AppIcon.appiconset/icon-1024.png'),
     'bahth': ('bahth-almasader', 'assets/icon.png'),
+    'alhashidi': ('alhashidi', 'assets/images/icon.png'),
 }
 
 
@@ -59,11 +61,16 @@ def icons(root):
             print('icon kept as it was:', name, e)
 
 
-def read(root, repo, path):
+def fetch(root, repo, path):
     if root == 'web':
-        s = urllib.request.urlopen(f'https://raw.githubusercontent.com/www774475437-svg/{repo}/HEAD/{path}', timeout=60).read().decode('utf-8', 'ignore')
-    else:
-        s = (pathlib.Path(root) / repo / path).read_text(encoding='utf-8', errors='ignore')
+        return urllib.request.urlopen(f'https://raw.githubusercontent.com/www774475437-svg/{repo}/HEAD/{path}', timeout=60).read().decode('utf-8', 'ignore')
+    return (pathlib.Path(root) / repo / path).read_text(encoding='utf-8', errors='ignore')
+
+
+def read(root, repo, path, more=None):
+    s = fetch(root, repo, path)
+    if more:
+        s += '\n' + fetch(root, repo, more)
     key = re.search(r'AIza[0-9A-Za-z_-]{35}', s)
     pid = (re.search(r'"project_id":\s*"([a-z0-9-]+)"', s) or re.search(r"projectId['\"]?\s*:\s*['\"]([a-z0-9-]+)['\"]", s)
            or re.search(r"_project\s*=\s*'([a-z0-9-]+)'", s))
@@ -75,9 +82,9 @@ def main():
     root, out = sys.argv[1], pathlib.Path(sys.argv[2])
     icons(root)
     rows, bad = [], []
-    for app, (repo, path) in SRC.items():
+    for app, src in SRC.items():
         try:
-            k, p, c = read(root, repo, path)
+            k, p, c = read(root, *src)
         except OSError as e:
             k = p = c = ''
             print('missing', app, e)
