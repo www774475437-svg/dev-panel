@@ -19,6 +19,8 @@ class FireError implements Exception {
         'NOT_FOUND' => 'غير موجود.',
         'RESOURCE_EXHAUSTED' => 'بلغ التطبيق حدّ Firebase المجاني لهذا اليوم.',
         'NETWORK' => 'لا يوجد اتصال بالإنترنت.',
+        'INVALID_LOGIN_CREDENTIALS' || 'INVALID_PASSWORD' || 'EMAIL_NOT_FOUND' => 'البريد أو كلمة المرور غير صحيحة.',
+        'FORBIDDEN' => 'الرمز غير صحيح.',
         'FAILED_PRECONDITION' => 'يحتاج هذا الطلب إلى فهرس في Firebase.',
         _ => 'تعذّر الطلب ($status).',
       };
@@ -117,6 +119,20 @@ class Fire {
     _tok = '${r['idToken']}';
     _exp = DateTime.now().add(const Duration(minutes: 50));
   }
+
+  /// E-mail and password, typed by him: they go to Google's sign-in service and nowhere else.
+  Future<void> signInPassword(String mail, String password) async {
+    final r = _json(await _go(() => _h.post(Uri.parse('$_id/accounts:signInWithPassword?key=${c.key}'),
+        headers: {'content-type': 'application/json'}, body: jsonEncode({'email': mail.trim(), 'password': password, 'returnSecureToken': true})))) as Map;
+    uid = '${r['localId']}';
+    email = '${r['email'] ?? ''}';
+    refresh = '${r['refreshToken']}';
+    _tok = '${r['idToken']}';
+    _exp = DateTime.now().add(const Duration(minutes: 50));
+  }
+
+  /// The proof of who he is in this app, for the app's own servers that ask for it.
+  Future<String> idToken() => _token();
 
   void restore(String uid, String email, String refresh) {
     this.uid = uid;
@@ -226,6 +242,27 @@ class Fire {
         })))) as List;
     final v = (((r.first as Map)['result'] as Map)['aggregateFields'] as Map)['n'] as Map;
     return int.parse('${v['integerValue'] ?? 0}');
+  }
+
+  /// The sum of one number over the documents, added up on the server. Null when it could not be read.
+  Future<num?> sum(String col, String field, {List<Cond> where = const []}) async {
+    try {
+      final h = await _head();
+      final r = _json(await _go(() => _h.post(_url('${_parent(col)}:runAggregationQuery'),
+          headers: h,
+          body: jsonEncode({
+            'structuredAggregationQuery': {
+              'structuredQuery': _structured(col, where, null, false, null),
+              'aggregations': [
+                {'alias': 's', 'sum': {'field': {'fieldPath': field}}}
+              ]
+            }
+          })))) as List;
+      final v = (((r.first as Map)['result'] as Map)['aggregateFields'] as Map)['s'] as Map;
+      return v['integerValue'] != null ? int.parse('${v['integerValue']}') : (v['doubleValue'] as num?) ?? 0;
+    } catch (_) {
+      return null;
+    }
   }
 
   // ------------------------------------------------------------ writing
