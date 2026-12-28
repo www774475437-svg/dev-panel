@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../data/apps.dart';
 import '../data/hub.dart';
 import '../data/models.dart';
+import 'feature_page.dart';
 import 'kit.dart';
 import 'link_page.dart';
 
@@ -190,6 +191,35 @@ class _HealthPageState extends State<HealthPage> {
                         ]),
                 )
             ]),
+          ]);
+        },
+      );
+}
+
+/// Every app with what it has of its own, in one list.
+class AllFeaturesPage extends StatelessWidget {
+  const AllFeaturesPage({super.key});
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: Hub.I,
+        builder: (context, _) {
+          final h = Hub.I, apps = [for (final a in h.shown) if ((h.bridges[a.id]?.features ?? const []).isNotEmpty) a];
+          return Page1(title: 'مزايا التطبيقات', children: [
+            for (final a in apps) ...[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(22, 18, 22, 10),
+                child: Row(children: [
+                  AppIcon(a, size: 30),
+                  const SizedBox(width: 10),
+                  Expanded(child: Text(a.name, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700, height: 1.3))),
+                  if (!h.linked(a.id)) Tap(onTap: () => go(context, const LinkPage()), child: Text('اربطه', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: toneOf(context)))),
+                ]),
+              ),
+              Opacity(
+                opacity: h.linked(a.id) ? 1 : .45,
+                child: Rows([for (final f in h.bridges[a.id]!.features) RowTile(icon: featureIcon(f.icon), title: f.title, sub: f.sub, onTap: h.linked(a.id) ? () => go(context, FeaturePage(a, f)) : null)]),
+              ),
+            ],
           ]);
         },
       );

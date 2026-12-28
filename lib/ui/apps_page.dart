@@ -40,10 +40,12 @@ class _AppsPageState extends State<AppsPage> {
                     decoration: BoxDecoration(color: _edit ? toneOf(context) : softOf(context), borderRadius: BorderRadius.circular(19)),
                     child: Text(_edit ? 'تمّ' : 'تحرير', style: TextStyle(fontFamily: 'Plex', letterSpacing: 0, fontSize: 14, fontWeight: FontWeight.w600, color: _edit ? (dark(context) ? Colors.black : Colors.white) : inkOf(context))))),
           ], children: [
+            if (h.shown.any((a) => h.linkable(a.id))) Padding(padding: const EdgeInsets.fromLTRB(22, 4, 22, 0), child: Text('تُربط بحسابك: رسائل وأرقام ومزايا', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: mutedOf(context)))),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
               child: Wrap(children: [
                 for (final a in h.shown)
+                  if (h.linkable(a.id))
                   SizedBox(
                     width: w,
                     height: 142,
@@ -57,7 +59,39 @@ class _AppsPageState extends State<AppsPage> {
                             PositionedDirectional(top: -9, start: -9, child: _mark(CupertinoIcons.minus, kRed, 'احذف ${a.name}', () => _remove(a))),
                             PositionedDirectional(top: -9, end: -9, child: _mark(CupertinoIcons.eye_slash_fill, const Color(0xFF4B5853), 'أخفِ ${a.name}', () => h.hide(a.id, true))),
                           ] else if (h.waitingOf(a.id) > 0)
-                            PositionedDirectional(top: -7, end: -7, child: Badge1(h.waitingOf(a.id))),
+                            PositionedDirectional(top: -7, end: -7, child: Badge1(h.waitingOf(a.id)))
+                          else if (h.linkable(a.id) && !h.linked(a.id))
+                            PositionedDirectional(top: -5, end: -5, child: Container(width: 20, height: 20, decoration: BoxDecoration(color: kAmber, shape: BoxShape.circle, border: Border.all(color: bgOf(context), width: 2)), child: const Icon(CupertinoIcons.link, size: 10, color: Colors.white))),
+                        ]),
+                        const SizedBox(height: 9),
+                        Padding(padding: const EdgeInsets.symmetric(horizontal: 6), child: Text(a.name, maxLines: 2, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: const TextStyle(fontSize: 13, height: 1.4, fontWeight: FontWeight.w600))),
+                      ]),
+                    ),
+                  ),
+              ]),
+            ),
+            if (h.shown.any((a) => !h.linkable(a.id))) Padding(padding: const EdgeInsets.fromLTRB(22, 14, 22, 0), child: Text('بأرقامها العامة: المتجر والتنزيلات وآخر بناء', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: mutedOf(context)))),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+              child: Wrap(children: [
+                for (final a in h.shown)
+                  if (!h.linkable(a.id))
+                  SizedBox(
+                    width: w,
+                    height: 142,
+                    child: Tap(
+                      onTap: _edit ? null : () => go(context, AppPage(a)),
+                      child: Column(children: [
+                        const SizedBox(height: 8),
+                        Stack(clipBehavior: Clip.none, children: [
+                          AppIcon(a, size: 74),
+                          if (_edit) ...[
+                            PositionedDirectional(top: -9, start: -9, child: _mark(CupertinoIcons.minus, kRed, 'احذف ${a.name}', () => _remove(a))),
+                            PositionedDirectional(top: -9, end: -9, child: _mark(CupertinoIcons.eye_slash_fill, const Color(0xFF4B5853), 'أخفِ ${a.name}', () => h.hide(a.id, true))),
+                          ] else if (h.waitingOf(a.id) > 0)
+                            PositionedDirectional(top: -7, end: -7, child: Badge1(h.waitingOf(a.id)))
+                          else if (h.linkable(a.id) && !h.linked(a.id))
+                            PositionedDirectional(top: -5, end: -5, child: Container(width: 20, height: 20, decoration: BoxDecoration(color: kAmber, shape: BoxShape.circle, border: Border.all(color: bgOf(context), width: 2)), child: const Icon(CupertinoIcons.link, size: 10, color: Colors.white))),
                         ]),
                         const SizedBox(height: 9),
                         Padding(padding: const EdgeInsets.symmetric(horizontal: 6), child: Text(a.name, maxLines: 2, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: const TextStyle(fontSize: 13, height: 1.4, fontWeight: FontWeight.w600))),

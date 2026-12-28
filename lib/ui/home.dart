@@ -54,6 +54,7 @@ class HomePage extends StatelessWidget {
                   InboxPage.want.value = 3;
                   Shell.tab.value = 1;
                 }),
+              RowTile(icon: CupertinoIcons.square_stack_3d_up_fill, title: 'مزايا التطبيقات', sub: 'القرّاء والأعطال والطلبات والسجلات، لكل تطبيق ما يخصّه', onTap: () => go(context, const AllFeaturesPage())),
               RowTile(icon: CupertinoIcons.bell_fill, title: 'إعلان في تطبيقاتك', sub: 'تكتبه مرة، ويظهر في التطبيقات التي تختارها', onTap: () => go(context, const NoticePage())),
               RowTile(icon: CupertinoIcons.shield_fill, title: 'المشرفون', sub: 'كل من أعطيته صلاحية في تطبيقاتك', onTap: () => go(context, const HelpersPage())),
               RowTile(icon: CupertinoIcons.waveform_path_ecg, title: 'فحص الخدمات', sub: 'المواقع والخوادم وقواعد البيانات', onTap: () => go(context, const HealthPage())),
